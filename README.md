@@ -1,3 +1,12 @@
+> **Shomer copy for the TCL Flip 2.** This is a modified copy of
+> [D-PAD Player by jbriones95](https://github.com/jbriones95/D-PAD-Player).
+> The licence is unchanged (MIT, see `LICENSE`). Changes in this copy:
+>
+> - Application id is `com.shomer.music` (Kotlin package unchanged), so it installs beside the original.
+> - Left soft key / Menu opens the focused song's menu (same as ⋮); on the player and playlist screens it opens a page menu.
+> - D-pad layer: OK acts on release, holding OK (or a long touch, outside the queue) opens a song's menu, Left/Right switch Library tabs (wrapping), Up/Down move exactly one row.
+> - No number-key shortcuts were added.
+
 # D-PAD Player
 
 A local music player designed for D-pad, keyboard, and remote-control navigation. Browse music on your device, manage your queue, and control playback without needing touch.

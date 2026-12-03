@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import com.example.dpadplayer.dpad.PageMenuHost
 import com.google.android.material.button.MaterialButton
 import kotlin.math.roundToInt
 
@@ -21,7 +22,7 @@ import kotlin.math.roundToInt
  * Back button + D-pad BACK key return to LibraryFragment.
  * D-pad LEFT/RIGHT on seekbar scrubs by the configured seek/skip duration.
  */
-class PlayerFragment : Fragment() {
+class PlayerFragment : Fragment(), PageMenuHost {
 
     private val viewModel: MusicViewModel by activityViewModels()
 
@@ -119,6 +120,30 @@ class PlayerFragment : Fragment() {
 
     fun navigateBack() {
         parentFragmentManager.popBackStack()
+    }
+
+    // ── Page menu (left soft key / Menu) ──────────────────────────────────────
+
+    /** Shortcuts to the player's secondary actions; each runs the same code as its button. */
+    override fun showPageMenu(): Boolean {
+        val root = view ?: return false
+        val anchor = root.findFocus() ?: btnPlay
+        val popup = android.widget.PopupMenu(requireContext(), anchor)
+        popup.menu.add(0, 1, 0, getString(R.string.cd_view_queue))
+        popup.menu.add(0, 2, 1, getString(R.string.cd_sleep_timer))
+        popup.menu.add(0, 3, 2, getString(R.string.cd_playback_speed))
+        popup.menu.add(0, 4, 3, getString(R.string.cd_equalizer))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> (activity as? MainActivity)?.openQueue()
+                2 -> showSleepTimerDialog()
+                3 -> showPlaybackSpeedDialog()
+                4 -> (activity as? MainActivity)?.openEqualizer()
+            }
+            true
+        }
+        popup.show()
+        return true
     }
 
     // ── Buttons ───────────────────────────────────────────────────────────────

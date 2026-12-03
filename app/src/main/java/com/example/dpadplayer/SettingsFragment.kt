@@ -9,6 +9,9 @@ import androidx.fragment.app.activityViewModels
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.recyclerview.widget.RecyclerView
+import com.example.dpadplayer.dpad.DpadKeys
+import com.example.dpadplayer.dpad.OkHoldTracker
+import com.example.dpadplayer.dpad.RowStepper
 import com.google.android.material.button.MaterialButton
 
 /**
@@ -84,16 +87,17 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 focusedView.isSelected = hasFocus
                 focusHandler(focusedView, hasFocus)
             }
+            val okTracker = OkHoldTracker()
             button.setOnKeyListener { focusedView, keyCode, event ->
+                if (DpadKeys.isOk(keyCode)) {
+                    return@setOnKeyListener okTracker.onOkKey(
+                        event, onClick = { focusedView.performClick() }, onHold = null
+                    )
+                }
                 if (event.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
                     android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
                         focusFirstPreference()
-                        true
-                    }
-                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                    android.view.KeyEvent.KEYCODE_ENTER -> {
-                        focusedView.performClick()
                         true
                     }
                     else -> false
@@ -127,19 +131,28 @@ class SettingsFragment : PreferenceFragmentCompat() {
         row.isFocusableInTouchMode = false
         applyItemFocusBackground(row)
         row.setOnFocusChangeListener { focusedView, hasFocus -> focusedView.isSelected = hasFocus }
+        val okTracker = OkHoldTracker()
         row.setOnKeyListener { focusedView, keyCode, event ->
+            if (DpadKeys.isOk(keyCode)) {
+                return@setOnKeyListener okTracker.onOkKey(
+                    event, onClick = { focusedView.performClick() }, onHold = null
+                )
+            }
             if (event.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val position = listView.getChildAdapterPosition(focusedView)
             when (keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (listView.getChildAdapterPosition(focusedView) == 0) {
+                    if (position == 0) {
                         view?.findViewById<View>(R.id.btn_settings_back)?.requestFocus()
                         true
+                    } else if (position > 0) {
+                        // One row per press, scrolling the next row in first if needed.
+                        RowStepper.focusRow(listView, position - 1)
                     } else false
                 }
-                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                android.view.KeyEvent.KEYCODE_ENTER -> {
-                    focusedView.performClick()
-                    true
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (position == RecyclerView.NO_POSITION) false
+                    else RowStepper.focusRow(listView, position + 1)
                 }
                 else -> false
             }

@@ -1,5 +1,6 @@
 package com.example.dpadplayer
 
+import com.example.dpadplayer.dpad.TabKeys
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -165,6 +166,28 @@ class LibraryFragment : Fragment() {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    /**
+     * Left/Right while focus is inside the tab pages: switch to the previous/next tab
+     * (wrapping). Header buttons and the mini player keep their normal Left/Right.
+     */
+    fun handleTabKey(event: KeyEvent): Boolean {
+        if (!::viewPager.isInitialized || !isVisible) return false
+        val focused = view?.findFocus() ?: return false
+        if (!isDescendantOf(focused, viewPager)) return false
+        val count = viewPager.adapter?.itemCount ?: return false
+        val current = viewModel.activeLibraryTab.takeIf { it in 0 until count } ?: viewPager.currentItem
+        return TabKeys.handle(event, focused, current, count) { selectTab(it) }
+    }
+
+    private fun isDescendantOf(child: View, ancestor: View): Boolean {
+        var v: View? = child
+        while (v != null) {
+            if (v === ancestor) return true
+            v = v.parent as? View
+        }
+        return false
     }
 
     fun selectTab(index: Int) {

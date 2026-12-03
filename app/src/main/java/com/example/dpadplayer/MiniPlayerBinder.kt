@@ -1,5 +1,7 @@
 package com.example.dpadplayer
 
+import com.example.dpadplayer.dpad.DpadKeys
+import com.example.dpadplayer.dpad.OkHoldTracker
 import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageView
@@ -65,10 +67,14 @@ class MiniPlayerBinder(
         }
         btnNext.contentDescription = root.context.getString(R.string.cd_next_track)
 
-        // DPAD_UP leaves the bar for the content above it; DPAD_CENTER falls
-        // back to click because setupDpadItem only covers ENTER-style keys.
+        // DPAD_UP leaves the bar for the content above it; OK clicks on key-up
+        // (this listener replaces the one set by setupDpadItem above).
         listOf(openPlayer, btnPlay, btnNext).forEach { control ->
+            val okTracker = OkHoldTracker()
             control.setOnKeyListener { v, keyCode, event ->
+                if (DpadKeys.isOk(keyCode)) {
+                    return@setOnKeyListener okTracker.onOkKey(event, onClick = { v.performClick() }, onHold = null)
+                }
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
@@ -78,10 +84,6 @@ class MiniPlayerBinder(
                         } else if (focusUpTargetId != View.NO_ID) {
                             root.findViewById<View?>(focusUpTargetId)?.requestFocus()
                         }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        v.performClick()
                         true
                     }
                     else -> false

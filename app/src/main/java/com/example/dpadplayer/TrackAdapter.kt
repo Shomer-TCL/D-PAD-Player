@@ -89,13 +89,16 @@ class TrackAdapter(
                 try {
                     val pos = bindingAdapterPosition
                     if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener false
-                    onTrackLongClick?.invoke(pos) ?: false
+                    // No custom long-click: a touch long press opens the row's menu,
+                    // except in the queue, where long press starts drag-to-reorder.
+                    onTrackLongClick?.invoke(pos) ?: if (isQueue) false else menuBtn.performClick()
                 } catch (e: Exception) {
                     Log.e("TrackAdapter", "onTrackLongClick failed for position=$bindingAdapterPosition", e)
                     false
                 }
             }
-            clickable.setupDpadItem {
+            // Holding OK opens the same menu as the row's ⋮ button.
+            clickable.setupDpadItem(onHold = { menuBtn.performClick() }) {
                 try {
                     val pos = bindingAdapterPosition
                     if (pos == RecyclerView.NO_POSITION) return@setupDpadItem

@@ -9,8 +9,9 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
-import android.view.KeyEvent
 import android.view.View
+import com.example.dpadplayer.dpad.DpadKeys
+import com.example.dpadplayer.dpad.OkHoldTracker
 import com.google.android.material.button.MaterialButton
 
 /**
@@ -240,21 +241,23 @@ fun resolveColor(context: Context, attrRes: Int): Int {
 /**
  * Sets up standard D-pad behaviour on a RecyclerView item view:
  *  - onFocusChangeListener: sets isSelected = hasFocus (drives focus highlight)
- *  - onKeyListener: fires onClick when DPAD_CENTER or ENTER is pressed
+ *  - onKeyListener: OK (centre / Enter / numpad Enter) fires onClick on key-up;
+ *    holding OK calls [onHold] once, or performLongClick() when none is given
  */
 fun View.setupDpadItem(
     onFocusChanged: ((View, Boolean) -> Unit)? = null,
+    onHold: (() -> Boolean)? = null,
     onClick: () -> Unit
 ) {
     setOnFocusChangeListener { v, hasFocus ->
         v.isSelected = hasFocus
         onFocusChanged?.invoke(v, hasFocus)
     }
-    setOnKeyListener { _, keyCode, event ->
-        if (event.action == KeyEvent.ACTION_DOWN &&
-            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
-            onClick()
-            true
+    // OK acts on key-up; holding OK runs the view's long-click (row menu) once.
+    val okTracker = OkHoldTracker()
+    setOnKeyListener { v, keyCode, event ->
+        if (DpadKeys.isOk(keyCode)) {
+            okTracker.onOkKey(event, onClick = onClick, onHold = onHold ?: { v.performLongClick() })
         } else false
     }
 }

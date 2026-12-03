@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.example.dpadplayer.dpad.RowStepper
 
 class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) {
 
@@ -60,8 +61,10 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
         }
 
         val nextView = findViewByPosition(nextPos) ?: run {
-            Log.d("DPAD_FOCUS", "onInterceptFocusSearch: nextPos=$nextPos not yet laid out")
-            return null
+            // Next row not laid out yet: scroll it in and focus it after layout, so one
+            // press still moves exactly one row instead of letting the platform jump.
+            Log.d("DPAD_FOCUS", "onInterceptFocusSearch: nextPos=$nextPos not yet laid out → step")
+            return if (RowStepper.focusRow(rv, nextPos, R.id.clickable_item)) focused else null
         }
         val target = nextView.findViewById<View?>(R.id.clickable_item) ?: nextView
         Log.d("DPAD_FOCUS", "onInterceptFocusSearch: $currentPos→$nextPos dir=${dirName(direction)} target=${target.id}")

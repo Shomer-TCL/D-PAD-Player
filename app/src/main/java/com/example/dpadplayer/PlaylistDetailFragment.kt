@@ -13,6 +13,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.RecyclerView
 import com.example.dpadplayer.db.PlaylistEntity
+import com.example.dpadplayer.dpad.PageMenuHost
 import com.example.dpadplayer.playback.Track
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
@@ -22,7 +23,7 @@ import androidx.lifecycle.lifecycleScope
  * Shows songs in a single playlist with rename/delete options.
  * Pass [ARG_PLAYLIST_ID] as the playlist's Room ID.
  */
-class PlaylistDetailFragment : Fragment() {
+class PlaylistDetailFragment : Fragment(), PageMenuHost {
 
     companion object {
         const val ARG_PLAYLIST_ID = "playlist_id"
@@ -138,6 +139,14 @@ class PlaylistDetailFragment : Fragment() {
             showOverflowMenu(btnMenu)
         }
         btnMenu.setOnClickListener { anchor -> showOverflowMenu(anchor) }
+    }
+
+    /** Left soft key / Menu with no row menu in reach: open the playlist's overflow menu. */
+    override fun showPageMenu(): Boolean {
+        val anchor = view?.findViewById<View?>(R.id.btn_playlist_menu) ?: return false
+        if (anchor.visibility != View.VISIBLE) return false
+        showOverflowMenu(anchor)
+        return true
     }
 
     private fun showOverflowMenu(anchor: android.view.View) {

@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -21,6 +22,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentTransaction
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.RecyclerView
+import com.example.dpadplayer.dpad.DpadKeys
+import com.example.dpadplayer.dpad.PageMenuHost
 import com.example.dpadplayer.playback.PlaybackService
 import com.example.dpadplayer.playback.Track
 import com.example.dpadplayer.db.PlaylistEntity
@@ -234,6 +238,17 @@ class MainActivity : AppCompatActivity() {
     // ── D-pad key handling ─────────────────────────────────────────────────────
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Left soft key / Menu: open the focused row's menu, else the page menu.
+        // A focused text field keeps these keys.
+        if (DpadKeys.isMenu(event.keyCode) && !DpadKeys.isTextField(currentFocus)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                openMenuForFocus()
+            }
+            return true
+        }
+        // Left/Right inside the Library pages switch tabs.
+        if (libraryFragment()?.handleTabKey(event) == true) return true
+
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 // Back key always pops the stack
@@ -250,6 +265,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Row menu first: if focus sits in a list row that has a ⋮ menu button, press it.
+     * Otherwise ask the visible screen for its page menu. Otherwise do nothing.
+     */
+    private fun openMenuForFocus(): Boolean {
+        val focused = currentFocus
+        val row = focused?.let { listRowOf(it) }
+        val rowMenu = row?.findViewById<View?>(R.id.btn_track_menu)
+        if (rowMenu != null && rowMenu.visibility == View.VISIBLE) {
+            return rowMenu.performClick()
+        }
+        val screen = supportFragmentManager.findFragmentById(R.id.fragment_container)
+        if (screen != null && screen.isVisible && screen is PageMenuHost) {
+            return screen.showPageMenu()
+        }
+        return false
+    }
+
+    /** The direct child of the nearest RecyclerView that contains [view], if any. */
+    private fun listRowOf(view: View): View? {
+        var child: View = view
+        var parent = child.parent
+        while (parent is View) {
+            if (parent is RecyclerView) return child
+            child = parent
+            parent = child.parent
+        }
+        return null
     }
 
     // ── Public API for fragments ───────────────────────────────────────────────

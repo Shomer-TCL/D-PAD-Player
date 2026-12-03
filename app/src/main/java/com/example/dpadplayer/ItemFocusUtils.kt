@@ -28,8 +28,12 @@ fun applyItemFocusBackground(view: View) {
     val primary = resolveColor(view.context, com.google.android.material.R.attr.colorPrimary)
     val onSurface = resolveColor(view.context, com.google.android.material.R.attr.colorOnSurface)
 
+    // Shomer modern look (modern-1): rows sit on rounded #161B22 cards and focus gets a
+    // lighter blue fill; only with the Shomer accent (its page is #0B0E13).
+    val shomer = resolveColor(view.context, android.R.attr.colorBackground) == 0xFF0B0E13.toInt()
     // Keep fill light so overlay-based focus targets do not hide underlying titles.
-    val focusFill = Color.argb(0x16, Color.red(primary), Color.green(primary), Color.blue(primary))
+    val focusFill = if (shomer) 0xFF1E2A3C.toInt()
+        else Color.argb(0x16, Color.red(primary), Color.green(primary), Color.blue(primary))
     val activeFill = Color.argb(0x12, Color.red(primary), Color.green(primary), Color.blue(primary))
     val focusOuterStroke = Color.argb(0xD9, Color.red(onSurface), Color.green(onSurface), Color.blue(onSurface))
     val focusInnerStroke = Color.argb(0xFF, Color.red(primary), Color.green(primary), Color.blue(primary))
@@ -66,7 +70,11 @@ fun applyItemFocusBackground(view: View) {
         addState(intArrayOf(android.R.attr.state_selected, android.R.attr.state_activated), focusDrawable)
         addState(intArrayOf(android.R.attr.state_selected), focusDrawable)
         addState(intArrayOf(android.R.attr.state_activated), activeDrawable)
-        addState(intArrayOf(),                                ColorDrawable(Color.TRANSPARENT))
+        addState(intArrayOf(), if (shomer) android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(view.context, 10f)
+            setColor(0xFF161B22.toInt())
+        }, 0, dp(view.context, 2f).toInt(), 0, dp(view.context, 2f).toInt()) else ColorDrawable(Color.TRANSPARENT))
     }
 
     val rippleColor = resolveColor(view.context, android.R.attr.colorControlHighlight)

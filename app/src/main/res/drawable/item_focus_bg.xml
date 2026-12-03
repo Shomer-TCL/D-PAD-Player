@@ -25,9 +25,11 @@
                 </shape>
             </item>
             <item android:state_selected="true">
-                <!-- D-pad focus highlight -->
+                <!-- D-pad focus highlight (Shomer modern: rounded, 2dp accent outline) -->
                 <shape android:shape="rectangle">
+                    <corners android:radius="10dp" />
                     <solid android:color="?attr/colorControlHighlight" />
+                    <stroke android:width="2dp" android:color="?attr/colorPrimary" />
                 </shape>
             </item>
             <item>

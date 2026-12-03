@@ -94,8 +94,14 @@ class MainActivity : AppCompatActivity() {
 
         // Apply saved accent + night mode before inflating
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        SettingsFragment.applyTheme(prefs.getString("theme", "system") ?: "system")
-        setTheme(SettingsFragment.accentThemeRes(prefs.getString("accent", "blue") ?: "blue"))
+        // Shomer modern look (modern-1): switch every install once to the Shomer
+        // palette (dark); other themes and accents stay pickable in Settings.
+        if (!prefs.getBoolean("shomer_modern_applied", false)) {
+            prefs.edit().putString("theme", "dark").putString("accent", "shomer")
+                .putBoolean("shomer_modern_applied", true).apply()
+        }
+        SettingsFragment.applyTheme(prefs.getString("theme", "dark") ?: "dark")
+        setTheme(SettingsFragment.accentThemeRes(prefs.getString("accent", "shomer") ?: "shomer"))
 
         setContentView(R.layout.activity_main)
 

@@ -179,6 +179,7 @@
 
     <!-- Accent color preference -->
     <string-array name="pref_accent_labels">
+        <item>Shomer</item>
         <item>Deep Purple</item>
         <item>Purple</item>
         <item>Blue</item>
@@ -191,6 +192,7 @@
         <item>Retro</item>
     </string-array>
     <string-array name="pref_accent_values">
+        <item>shomer</item>
         <item>deep_purple</item>
         <item>purple</item>
         <item>blue</item>

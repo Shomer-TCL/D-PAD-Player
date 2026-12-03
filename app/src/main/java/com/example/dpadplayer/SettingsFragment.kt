@@ -188,6 +188,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
 
         fun accentThemeRes(accent: String): Int = when (accent) {
+            "shomer"     -> R.style.Theme_DPadPlayer_Shomer
             "purple"     -> R.style.Theme_DPadPlayer_Purple
             "blue"       -> R.style.Theme_DPadPlayer_Blue
             "teal"       -> R.style.Theme_DPadPlayer_Teal

@@ -35,6 +35,29 @@
         <item name="colorOnSurfaceVariant">@color/blue_onSurfaceVariant</item>
     </style>
 
+    <!-- ── Shomer (default since modern-1) ──────────────────────────────
+      The Shomer Store look shared by all Shomer apps: dark slate page,
+      #161B22 cards, one blue accent. Always dark, like Retro. -->
+    <style name="Theme.DPadPlayer.Shomer" parent="Theme.DPadPlayer.Base">
+        <item name="colorPrimary">#3D8BFF</item>
+        <item name="colorPrimaryVariant">#24426E</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#3D8BFF</item>
+        <item name="colorSecondaryVariant">#24426E</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="android:colorBackground">#0B0E13</item>
+        <item name="colorSurface">#0B0E13</item>
+        <item name="colorOnSurface">#F2F4F7</item>
+        <item name="colorSurfaceVariant">#161B22</item>
+        <item name="colorOnSurfaceVariant">#9AA4B2</item>
+        <item name="colorControlHighlight">#4D3D8BFF</item>
+        <item name="android:textColorPrimary">#F2F4F7</item>
+        <item name="android:textColorSecondary">#9AA4B2</item>
+        <item name="android:statusBarColor">#0B0E13</item>
+        <item name="android:navigationBarColor">#0B0E13</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
     <!-- ── Deep Purple ─────────────────────────────────────────────────── -->
     <style name="Theme.DPadPlayer.DeepPurple" parent="Theme.DPadPlayer.Base">
         <item name="colorPrimary">@color/deep_purple_primary</item>

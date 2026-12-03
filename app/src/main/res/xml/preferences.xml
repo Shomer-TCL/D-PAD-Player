@@ -9,7 +9,7 @@
         app:summary="%s"
         app:entries="@array/pref_theme_labels"
         app:entryValues="@array/pref_theme_values"
-        app:defaultValue="system"
+        app:defaultValue="dark"
         app:useSimpleSummaryProvider="true"
         app:icon="@drawable/ic_settings_theme" />
 
@@ -20,7 +20,7 @@
         app:summary="%s"
         app:entries="@array/pref_accent_labels"
         app:entryValues="@array/pref_accent_values"
-        app:defaultValue="blue"
+        app:defaultValue="shomer"
         app:useSimpleSummaryProvider="true"
         app:icon="@drawable/ic_settings_theme" />
 

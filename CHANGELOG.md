@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.8 (unreleased)
+
+- Playlists and listening history stay inside the app.
+- System-trusted controllers can still browse songs, albums, and artists. In Settings, you can also allow other media apps and compatible car displays to browse this catalog.
+- Added local regression tests for media browsing permissions and media IDs.
+
 ## 0.9.6
 
 - The playing song is highlighted inside its playlist.

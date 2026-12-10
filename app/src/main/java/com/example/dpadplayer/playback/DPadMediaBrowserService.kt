@@ -1,14 +1,20 @@
 package com.example.dpadplayer.playback
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.Process
+import android.net.Uri
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.session.MediaSessionCompat
 import androidx.media.MediaBrowserServiceCompat
+import androidx.media.MediaSessionManager
+import androidx.preference.PreferenceManager
 import com.example.dpadplayer.MediaStoreScanner
 import com.example.dpadplayer.MusicLibrary
 import com.example.dpadplayer.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,9 +28,14 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     private var mediaSession: MediaSessionCompat? = null
     private var cachedTracks: List<Track> = emptyList()
     private var cachedLibrary: MusicLibrary.Library? = null
+    private val prefs by lazy { PreferenceManager.getDefaultSharedPreferences(this) }
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == PREF_EXTERNAL_CATALOG) notifyChildrenChanged(MediaBrowsePolicy.ROOT_ID)
+    }
 
     override fun onCreate() {
         super.onCreate()
+        prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         mediaSession = MediaSessionCompat(this, "dpad_browser_session").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
@@ -44,17 +55,12 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
                 }
 
                 override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
-                    val parts = mediaId?.split(':') ?: return
-                    if (parts.isEmpty()) return
-                    when (parts[0]) {
-                        ID_TRACK -> {
-                            val trackId = parts.getOrNull(1)?.toLongOrNull() ?: return
-                            startPlaybackServiceCommand(
-                                PlaybackService.COMMAND_PLAY_TRACK_ID,
-                                Bundle().apply { putLong(PlaybackService.EXTRA_TRACK_ID, trackId) }
-                            )
-                        }
-                    }
+                    if (!canBrowseCatalog(currentController())) return
+                    val trackId = MediaBrowsePolicy.playableTrackId(mediaId) ?: return
+                    startPlaybackServiceCommand(
+                        PlaybackService.COMMAND_PLAY_TRACK_ID,
+                        Bundle().apply { putLong(PlaybackService.EXTRA_TRACK_ID, trackId) }
+                    )
                 }
             })
             isActive = true
@@ -63,6 +69,7 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         mediaSession?.release()
         mediaSession = null
         serviceScope.cancel()
@@ -74,105 +81,85 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         clientUid: Int,
         rootHints: Bundle?
     ): BrowserRoot {
-        return BrowserRoot(ROOT_ID, null)
+        // Keep the media session discoverable. Library requests are authorized independently.
+        return BrowserRoot(MediaBrowsePolicy.ROOT_ID, null)
     }
 
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowserCompat.MediaItem>>
     ) {
+        // The framework exposes the remote identity only during this callback, not in the coroutine.
+        val browser = runCatching { currentBrowserInfo }.getOrNull()
+        if (!canBrowseCatalog(browser) || !MediaBrowsePolicy.isCatalogNode(parentId)) {
+            result.sendResult(mutableListOf())
+            return
+        }
+        if (parentId == MediaBrowsePolicy.ROOT_ID) {
+            result.sendResult(mutableListOf(
+                browsableItem(MediaBrowsePolicy.SONGS_ID, getString(R.string.menu_songs)),
+                browsableItem(MediaBrowsePolicy.ALBUMS_ID, getString(R.string.menu_albums)),
+                browsableItem(MediaBrowsePolicy.ARTISTS_ID, getString(R.string.menu_artists)),
+            ))
+            return
+        }
         result.detach()
         serviceScope.launch {
-            val items = buildChildren(parentId)
-            result.sendResult(items)
+            val items = try {
+                buildChildren(parentId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SecurityException) {
+                // The app's music permission can be revoked while a browse request is running.
+                mutableListOf()
+            }
+            // Do not return pending results if broader browsing was switched off in the meantime.
+            result.sendResult(if (canBrowseCatalog(browser)) items else mutableListOf())
         }
+    }
+
+    private fun currentController(): MediaSessionManager.RemoteUserInfo? =
+        runCatching { mediaSession?.currentControllerInfo }.getOrNull()
+
+    private fun canBrowseCatalog(client: MediaSessionManager.RemoteUserInfo?): Boolean {
+        val trusted = client != null && (client.uid == Process.myUid() ||
+            runCatching { MediaSessionManager.getSessionManager(this).isTrustedForMediaControl(client) }
+                .getOrDefault(false))
+        return MediaBrowsePolicy.canBrowseCatalog(trusted, prefs.getBoolean(PREF_EXTERNAL_CATALOG, false))
     }
 
     private suspend fun buildChildren(parentId: String): MutableList<MediaBrowserCompat.MediaItem> {
         val library = loadLibrary()
-        val tracks = library.tracks
         return when {
-            parentId == ROOT_ID -> mutableListOf(
-                browsableItem(SONGS_ID, getString(R.string.menu_songs)),
-                browsableItem(ALBUMS_ID, getString(R.string.menu_albums)),
-                browsableItem(ARTISTS_ID, getString(R.string.menu_artists)),
-                browsableItem(PLAYLISTS_ID, getString(R.string.menu_playlists)),
-                browsableItem(RECENT_ID, "Recently played"),
-                browsableItem(TOP_ID, "Most played"),
-            )
+            parentId == MediaBrowsePolicy.SONGS_ID ->
+                library.tracks.map { playableTrackItem(it) }.toMutableList()
 
-            parentId == SONGS_ID -> tracks.map { playableTrackItem(it) }.toMutableList()
-
-            parentId == ALBUMS_ID -> library.albums.map { album ->
-                browsableItem("$ALBUM_ID:${album.id}", album.name, album.artist, album.albumArtUri)
+            parentId == MediaBrowsePolicy.ALBUMS_ID -> library.albums.map { album ->
+                browsableItem(
+                    "${MediaBrowsePolicy.ALBUM_ID}:${album.id}",
+                    album.name,
+                    album.artist,
+                    catalogArt(album.albumArtUri) ?: catalogArt(album.songs.firstOrNull()?.mediaStoreAlbumArtUri)
+                )
             }.toMutableList()
 
-            parentId.startsWith("$ALBUM_ID:") -> {
+            parentId.startsWith("${MediaBrowsePolicy.ALBUM_ID}:") -> {
                 val key = parentId.substringAfter(':')
                 val album = library.albums.firstOrNull { it.id == key }
                 album?.songs?.map { playableTrackItem(it) }?.toMutableList() ?: mutableListOf()
             }
 
-            parentId == ARTISTS_ID -> library.artists.map { artist ->
-                browsableItem("$ARTIST_ID:${artist.id}", artist.name, "${artist.albumCount} albums")
+            parentId == MediaBrowsePolicy.ARTISTS_ID -> library.artists.map { artist ->
+                browsableItem("${MediaBrowsePolicy.ARTIST_ID}:${artist.id}", artist.name, "${artist.albumCount} albums")
             }.toMutableList()
 
-            parentId.startsWith("$ARTIST_ID:") -> {
+            parentId.startsWith("${MediaBrowsePolicy.ARTIST_ID}:") -> {
                 val key = parentId.substringAfter(':')
                 val artist = library.artists.firstOrNull { it.id == key }
                 artist?.songs?.map { playableTrackItem(it) }?.toMutableList() ?: mutableListOf()
             }
 
-            parentId == PLAYLISTS_ID -> {
-                val playlists = withContext(Dispatchers.IO) {
-                    com.example.dpadplayer.db.AppDatabase.getInstance(applicationContext)
-                        .playlistDao()
-                        .getAllPlaylistsOnce()
-                }
-                playlists.map { playlist ->
-                    browsableItem("$PLAYLIST_ID:${playlist.id}", playlist.name)
-                }.toMutableList()
-            }
-
-            parentId.startsWith("$PLAYLIST_ID:") -> {
-                val playlistId = parentId.substringAfter(':').toLongOrNull() ?: return mutableListOf()
-                val rows = withContext(Dispatchers.IO) {
-                    com.example.dpadplayer.db.AppDatabase.getInstance(applicationContext)
-                        .playlistDao()
-                        .getSongsForPlaylistOnce(playlistId)
-                }
-                val map = tracks.associateBy { it.id }
-                rows.mapNotNull { map[it.trackId] }.map { playableTrackItem(it) }.toMutableList()
-            }
-
-            parentId == RECENT_ID -> {
-                val stats = withContext(Dispatchers.IO) {
-                    com.example.dpadplayer.db.AppDatabase.getInstance(applicationContext)
-                        .playStatsDao()
-                        .getAll()
-                }
-                val map = tracks.associateBy { it.id }
-                stats.sortedByDescending { it.lastPlayedAt }
-                    .mapNotNull { map[it.trackId] }
-                    .take(200)
-                    .map { playableTrackItem(it) }
-                    .toMutableList()
-            }
-
-            parentId == TOP_ID -> {
-                val stats = withContext(Dispatchers.IO) {
-                    com.example.dpadplayer.db.AppDatabase.getInstance(applicationContext)
-                        .playStatsDao()
-                        .getAll()
-                }
-                val map = tracks.associateBy { it.id }
-                stats.sortedByDescending { it.playCount }
-                    .mapNotNull { map[it.trackId] }
-                    .take(200)
-                    .map { playableTrackItem(it) }
-                    .toMutableList()
-            }
-
+            // This service never queries playlists or play statistics; those stay in the local app.
             else -> mutableListOf()
         }
     }
@@ -204,14 +191,14 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         id: String,
         title: String,
         subtitle: String? = null,
-        icon: android.net.Uri? = null,
+        icon: Uri? = null,
     ): MediaBrowserCompat.MediaItem {
         return MediaBrowserCompat.MediaItem(
             MediaDescriptionCompat.Builder()
                 .setMediaId(id)
                 .setTitle(title)
                 .setSubtitle(subtitle)
-                .setIconUri(icon)
+                .setIconUri(catalogArt(icon))
                 .build(),
             MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
         )
@@ -220,28 +207,20 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     private fun playableTrackItem(track: Track): MediaBrowserCompat.MediaItem {
         return MediaBrowserCompat.MediaItem(
             MediaDescriptionCompat.Builder()
-                .setMediaId("$ID_TRACK:${track.id}")
+                .setMediaId("${MediaBrowsePolicy.ID_TRACK}:${track.id}")
                 .setTitle(track.title)
                 .setSubtitle(track.artist)
                 .setDescription(track.album)
-                .setIconUri(track.albumArtUri)
+                .setIconUri(catalogArt(track.albumArtUri) ?: catalogArt(track.mediaStoreAlbumArtUri))
                 .build(),
             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
         )
     }
 
-    companion object {
-        private const val ROOT_ID = "root"
-        private const val SONGS_ID = "songs"
-        private const val ALBUMS_ID = "albums"
-        private const val ARTISTS_ID = "artists"
-        private const val PLAYLISTS_ID = "playlists"
-        private const val RECENT_ID = "recent"
-        private const val TOP_ID = "top"
+    /** Android may accept MediaStore artwork; do not expose local cache paths or file:// URIs. */
+    private fun catalogArt(uri: Uri?): Uri? = uri?.takeIf { it.scheme == "content" && it.authority == "media" }
 
-        private const val ALBUM_ID = "album"
-        private const val ARTIST_ID = "artist"
-        private const val PLAYLIST_ID = "playlist"
-        private const val ID_TRACK = "track"
+    companion object {
+        private const val PREF_EXTERNAL_CATALOG = "external_media_catalog"
     }
 }

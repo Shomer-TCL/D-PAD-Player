@@ -59,6 +59,12 @@
         app:defaultValue="true"
         app:icon="@drawable/ic_settings_seek" />
 
+    <SwitchPreferenceCompat
+        app:key="external_media_catalog"
+        app:title="@string/pref_external_catalog_title"
+        app:summary="@string/pref_external_catalog_summary"
+        app:defaultValue="false" />
+
     <!-- Sort order -->
     <ListPreference
         app:key="sort_order"

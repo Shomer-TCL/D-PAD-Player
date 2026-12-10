@@ -11,3 +11,5 @@ app/build/
 *.keystore
 *.p12
 signing.local.properties
+
+/local.properties

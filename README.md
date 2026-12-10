@@ -11,13 +11,13 @@
 
 A local music player designed for D-pad, keyboard, and remote-control navigation. Browse music on your device, manage your queue, and control playback without needing touch.
 
-[![Latest release](https://img.shields.io/github/v/release/jbriones95/D-PAD-Player?label=latest%20release)](https://github.com/jbriones95/D-PAD-Player/releases/latest)
-[![Android CI](https://github.com/jbriones95/D-PAD-Player/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/jbriones95/D-PAD-Player/actions/workflows/android-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ## Download
 
-Get the latest signed APK from [GitHub Releases](https://github.com/jbriones95/D-PAD-Player/releases/latest). Install it on your Android device and allow music access when prompted.
+Look for Shomer APKs on the [Shomer D-PAD Player releases page](https://github.com/Shomer-TCL/D-PAD-Player/releases). Install the APK on your device and allow music access when prompted. The [original project's releases](https://github.com/jbriones95/D-PAD-Player/releases) install a different app.
+
+The planned release tag for 0.9.8 (version code 17) is `android-v0.9.8`. Check the current Android version locally with `./scripts/android-release-version.sh`. The 0.9.8 build is not published by this change.
 
 ## Screenshots
 
@@ -42,12 +42,16 @@ Get the latest signed APK from [GitHub Releases](https://github.com/jbriones95/D
 - **Make it comfortable:** Choose Small, Default, or Large display size, plus light/dark themes and accent colors.
 - **Shared DPAD branding:** The app icon and default blue match DPAD SMS/Messaging.
 
+## Media browsing outside the app
+
+Local playlists, Recently played, and Most played remain in the app and are never returned by its external media browser. Android-trusted media controllers can browse songs, albums, and artists. For a compatible car display or other media browser that Android does not trust, turn on **Share library with other media apps** in Settings; it is off by default. This option shares the catalog with other media browsers generally, not just one car or app. It does not share playlists or history. Playback notifications and system media controls do not require this option.
+
 ## Build from source
 
 ### Requirements
 
-- Android Studio or Android SDK
-- Java 17
+- JDK 17 (`JAVA_HOME` or `java` on your PATH)
+- Android SDK platform 34 and Build Tools 34.0.0 (set `ANDROID_HOME`, or create an untracked `local.properties` containing `sdk.dir=/path/to/android-sdk`)
 
 ### Build and test
 
@@ -63,7 +67,14 @@ The debug APK is written to `app/build/outputs/apk/debug/dpadmp3.apk`. To instal
 adb install -r app/build/outputs/apk/debug/dpadmp3.apk
 ```
 
-Release APKs are built and signed by [GitHub Actions](https://github.com/jbriones95/D-PAD-Player/actions/workflows/android-release.yml) and published on the [releases page](https://github.com/jbriones95/D-PAD-Player/releases).
+The media-browsing policy tests can also run with no Android SDK or Gradle. Use local JUnit 4.13.2 and Hamcrest Core 1.3 jars:
+
+```bash
+JUNIT_JAR=/path/to/junit-4.13.2.jar HAMCREST_JAR=/path/to/hamcrest-core-1.3.jar \
+    ./scripts/test-media-browse-policy.sh
+```
+
+This checks the policy and media ID parsing; it does not replace Android build, lint, or head-unit testing.
 
 ## Changelog
 

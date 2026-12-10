@@ -9,6 +9,9 @@
         <item quantity="other">%1$d tracks</item>
     </plurals>
 
+    <string name="pref_external_catalog_title">Share library with other media apps</string>
+    <string name="pref_external_catalog_summary">Allow other media browsers, including compatible car displays, to see song, album, and artist names. Playlists and listening history stay private.</string>
+
     <!-- Home menu items -->
     <string name="menu_songs">Songs</string>
     <string name="menu_albums">Albums</string>

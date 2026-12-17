@@ -307,11 +307,16 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun deletePlaylist(playlistId: Long): Boolean =
         withContext(Dispatchers.IO) { db.playlistDao().deletePlaylist(playlistId) == 1 }
 
-    fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().appendTracks(playlistId, newTracks.map { it.id })
+    suspend fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                db.playlistDao().appendTracks(playlistId, newTracks.map { it.id })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
         }
-    }
 
     suspend fun playlistRowVersion(playlistId: Long): List<Long> =
         db.playlistDao().getSongsForPlaylistOnce(playlistId).map { it.rowId }

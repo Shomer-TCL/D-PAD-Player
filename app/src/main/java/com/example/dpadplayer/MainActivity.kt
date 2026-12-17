@@ -381,12 +381,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun playNext(track: Track) {
-        service?.playNextTrack(track)
+        val playback = service ?: run {
+            showMessage(getString(R.string.msg_playback_unavailable))
+            return
+        }
+        playback.playNextTrack(track)
         showMessage(getString(R.string.msg_playing_next, track.title))
     }
 
     fun addToQueue(track: Track) {
-        service?.enqueueTrack(track)
+        val playback = service ?: run {
+            showMessage(getString(R.string.msg_playback_unavailable))
+            return
+        }
+        playback.enqueueTrack(track)
         showMessage(getString(R.string.msg_added_to_queue, track.title))
     }
 
@@ -459,8 +467,14 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.dialog_add_to_playlist_title)
             .setItems(options) { _, which ->
                 if (which < playlists.size) {
-                    viewModel.addTracksToPlaylist(playlists[which].id, listOf(track))
-                    showMessage(getString(R.string.msg_added_to_playlist, playlists[which].name))
+                    val target = playlists[which]
+                    lifecycleScope.launch {
+                        val added = viewModel.addTracksToPlaylist(target.id, listOf(track))
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                            showMessage(if (added) getString(R.string.msg_added_to_playlist, target.name)
+                                else getString(R.string.msg_playlist_change_failed))
+                        }
+                    }
                 } else {
                     showCreateAndAddDialog(track)
                 }

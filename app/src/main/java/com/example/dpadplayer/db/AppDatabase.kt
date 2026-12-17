@@ -114,12 +114,13 @@ interface PlaylistDao {
     suspend fun nextSongPosition(playlistId: Long): Int
 
     @Transaction
-    suspend fun appendTracks(playlistId: Long, trackIds: List<Long>) {
-        if (trackIds.isEmpty() || getPlaylist(playlistId) == null) return
+    suspend fun appendTracks(playlistId: Long, trackIds: List<Long>): Boolean {
+        if (trackIds.isEmpty() || getPlaylist(playlistId) == null) return false
         val start = nextSongPosition(playlistId)
         insertSongs(trackIds.mapIndexed { index, id ->
             PlaylistSongEntity(playlistId = playlistId, trackId = id, position = start + index)
         })
+        return true
     }
 
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND rowId = :rowId AND trackId = :trackId")

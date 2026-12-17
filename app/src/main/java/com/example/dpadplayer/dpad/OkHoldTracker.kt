@@ -12,9 +12,15 @@ import android.view.KeyEvent
  */
 class OkHoldTracker {
 
-    private var downSeen = false
+    private var press: Triple<Int, Int, Long>? = null
     private var okHeld = false
     private var holdHandled = false
+
+    fun reset() {
+        press = null
+        okHeld = false
+        holdHandled = false
+    }
 
     /**
      * @param onClick runs on key-up after a short press.
@@ -22,25 +28,24 @@ class OkHoldTracker {
      *               If it returns false, the release still counts as a click.
      */
     fun onOkKey(event: KeyEvent, onClick: () -> Unit, onHold: (() -> Boolean)?): Boolean {
+        val key = Triple(event.deviceId, event.keyCode, event.downTime)
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
-                    downSeen = true
+                    press = key
                     okHeld = false
                     holdHandled = false
-                } else if (downSeen && !okHeld) {
+                } else if (press == key && !okHeld) {
                     okHeld = true
                     holdHandled = onHold?.invoke() ?: false
                 }
                 return true
             }
             KeyEvent.ACTION_UP -> {
-                val wasDown = downSeen
+                if (press != key) return true
                 val swallow = okHeld && holdHandled
-                downSeen = false
-                okHeld = false
-                holdHandled = false
-                if (wasDown && !swallow && !event.isCanceled) onClick()
+                reset()
+                if (!swallow && !event.isCanceled) onClick()
                 return true
             }
             else -> return false

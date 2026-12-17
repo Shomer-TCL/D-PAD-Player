@@ -40,6 +40,10 @@ android {
         // no other features needed here; placeholder to keep Gradle happy if extended
     }
 
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+
     lint {
         abortOnError false
         // AGP's bundled lint cannot resolve Kotlin/AndroidX and Material

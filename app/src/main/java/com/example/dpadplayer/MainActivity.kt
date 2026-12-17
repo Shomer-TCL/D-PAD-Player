@@ -364,8 +364,10 @@ class MainActivity : AppCompatActivity() {
 
     fun sleepTimerRemainingMs(): Long = service?.sleepTimerRemainingMs() ?: -1L
 
-    fun moveQueueItem(from: Int, to: Int): Boolean {
-        return service?.moveQueueItem(from, to) == true
+    fun moveQueueItem(
+        from: Int, to: Int, source: Track, destination: Track, onAccepted: () -> Unit
+    ): Boolean {
+        return service?.moveQueueItem(from, to, source, destination, onAccepted) == true
     }
 
     fun openEqualizer() {

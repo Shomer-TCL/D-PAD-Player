@@ -31,6 +31,10 @@ class TrackAdapter(
     fun updateTracks(newItems: List<Track>, stableKeys: List<Any> = newItems.map { it.uri }) {
         require(stableKeys.size == newItems.size)
         if (isQueue) {
+            // An accepted drag already delivered notifyItemMoved for this exact snapshot.
+            if (items.size == newItems.size && itemKeys == stableKeys &&
+                items.indices.all { items[it] === newItems[it] }
+            ) return
             items = newItems.toList()
             itemKeys = stableKeys.toList()
             notifyDataSetChanged()

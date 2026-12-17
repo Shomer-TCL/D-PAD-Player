@@ -10,6 +10,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import com.example.dpadplayer.playback.Track
 import com.google.android.material.button.MaterialButton
 
 class QueueFragment : Fragment() {
@@ -48,6 +49,17 @@ class QueueFragment : Fragment() {
         recycler.adapter = adapter
         recycler.layoutManager = FocusLinearLayoutManager(requireContext())
 
+        var moveRevision = 0
+        fun moveQueueRow(from: Int, to: Int): Track? {
+            val source = adapter.itemAt(from) ?: return null
+            val destination = adapter.itemAt(to) ?: return null
+            val accepted = activity?.moveQueueItem(from, to, source, destination) {
+                moveRevision++
+                adapter.moveItem(from, to)
+            } == true
+            return if (accepted) source else null
+        }
+
         val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN,
             0
@@ -60,9 +72,7 @@ class QueueFragment : Fragment() {
                 val from = viewHolder.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
-                if (!adapter.moveItem(from, to)) return false
-                activity?.moveQueueItem(from, to)
-                return true
+                return moveQueueRow(from, to) != null
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
@@ -92,14 +102,17 @@ class QueueFragment : Fragment() {
                 // jump out of the list into the surrounding chrome.
                 return@setOnKeyListener true
             }
-            if (!adapter.moveItem(from, to)) return@setOnKeyListener true
-            activity?.moveQueueItem(from, to)
+            val source = moveQueueRow(from, to) ?: return@setOnKeyListener true
+            val revision = moveRevision
             recycler.post {
+                if (this.view !== view || revision != moveRevision || adapter.itemAt(to) !== source) {
+                    return@post
+                }
                 val moved = recycler.layoutManager?.findViewByPosition(to)
                 (moved?.findViewById<View?>(R.id.clickable_item) ?: moved)?.requestFocus()
             }
             activity?.showMessage(
-                getString(R.string.msg_moved_queue_item, adapter.itemAt(to)?.title ?: "", to + 1)
+                getString(R.string.msg_moved_queue_item, source.title, to + 1)
             )
             true
         }

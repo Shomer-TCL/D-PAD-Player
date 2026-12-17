@@ -801,8 +801,12 @@ class PlaybackService : Service() {
         }
     }
 
-    fun moveQueueItem(from: Int, to: Int): Boolean {
-        if (from !in tracks.indices || to !in tracks.indices || from == to) return false
+    fun moveQueueItem(
+        from: Int, to: Int, source: Track, destination: Track, onAccepted: () -> Unit
+    ): Boolean {
+        if (isStoppingService || from == to ||
+            tracks.getOrNull(from) !== source || tracks.getOrNull(to) !== destination
+        ) return false
         cancelCatalogPlay()
         val moved = tracks.removeAt(from)
         tracks.add(to, moved)
@@ -817,6 +821,9 @@ class PlaybackService : Service() {
         if (shuffleOn) {
             buildShuffleOrder()
         }
+        // Notify the initiating adapter of the exact move before publishing the full snapshot.
+        // ItemTouchHelper needs notifyItemMoved while handling its onMove callback.
+        onAccepted()
         onTrackChanged?.invoke(currentIndex)
         notifyQueueChanged()
         return true

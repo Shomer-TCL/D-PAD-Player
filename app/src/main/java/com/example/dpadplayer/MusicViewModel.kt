@@ -174,8 +174,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (changed) {
                     val newLib = currentLib.copy(albums = newAlbums)
-                    _library.postValue(newLib)
-                    _albums.postValue(newAlbums)
+                    _library.value = newLib
+                    _albums.value = newAlbums
                 }
             }
         }
@@ -189,36 +189,36 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
         // Separate collector for metadata events so both flows are observed concurrently
         viewModelScope.launch(Dispatchers.Main) {
-            val pending = LinkedHashMap<Long, Track>()
+            val pending = java.util.IdentityHashMap<Track, Track>()
             var flushJob: Job? = null
 
             fun flushPending() {
                 val currentTracks = _tracks.value ?: return
                 if (pending.isEmpty()) return
-                val updates = pending.values.toList()
-                pending.clear()
-                val updateMap = updates.associateBy { it.id }
                 var changed = false
                 val updated = currentTracks.map { old ->
-                    val replacement = updateMap[old.id] ?: return@map old
+                    // A MediaStore numeric ID is only unique on its own volume.
+                    // Even the same URI from a fresh scan is a different snapshot.
+                    val replacement = pending[old] ?: return@map old
                     if (replacement != old) {
                         changed = true
                         replacement
                     } else old
                 }
+                pending.clear()
                 if (changed) {
                     val lib = MusicLibrary.build(updated)
-                    _tracks.postValue(updated)
-                    _library.postValue(lib)
-                    _albums.postValue(lib.albums)
-                    _artists.postValue(lib.artists)
-                    _genres.postValue(lib.genres)
+                    _tracks.value = updated
+                    _library.value = lib
+                    _albums.value = lib.albums
+                    _artists.value = lib.artists
+                    _genres.value = lib.genres
                     publishSmartPlaylists(updated)
                 }
             }
 
             ArtRepository.metaEvents.collect { ev ->
-                pending[ev.trackId] = ev.enriched
+                pending[ev.original] = ev.enriched
                 if (flushJob == null || flushJob?.isCompleted == true) {
                     flushJob = launch(Dispatchers.Main) {
                         delay(300)

@@ -357,7 +357,7 @@ object MediaStoreScanner {
                 mediaStoreAlbumArtUri = track.mediaStoreAlbumArtUri,
             )
             // Publish metadata event so UI/library can update incrementally
-            try { ArtRepository.publishMetadata(MetadataEvent(enriched.id, enriched)) } catch (_: Exception) { }
+            try { ArtRepository.publishMetadata(MetadataEvent(track, enriched)) } catch (_: Exception) { }
             // Persist enriched track metadata to the track cache so we don't re-enrich on next start
             try {
                 val db = AppDatabase.getInstance(context)

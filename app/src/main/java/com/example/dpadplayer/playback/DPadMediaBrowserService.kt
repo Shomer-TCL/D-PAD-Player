@@ -111,21 +111,55 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowserCompat.MediaItem>>
+    ) = loadChildren(parentId, result, null)
+
+    override fun onLoadChildren(
+        parentId: String,
+        result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
+        options: Bundle,
+    ) = loadChildren(parentId, result, options)
+
+    private data class CatalogPage(val node: String, val offset: Long, val count: Int, val continuation: Boolean)
+
+    private fun catalogPage(parentId: String, options: Bundle?): CatalogPage? {
+        if (parentId.length > MAX_NODE_LENGTH + 24) return null
+        if (parentId.startsWith(MORE_PREFIX)) {
+            val split = parentId.indexOf(':', MORE_PREFIX.length)
+            if (split < 0) return null
+            val offset = parentId.substring(MORE_PREFIX.length, split).toIntOrNull() ?: return null
+            val node = parentId.substring(split + 1)
+            if (offset <= 0 || offset % LEGACY_PAGE_COUNT != 0 || node.length > MAX_NODE_LENGTH ||
+                node == MediaBrowsePolicy.ROOT_ID || !MediaBrowsePolicy.isCatalogNode(node)) return null
+            return CatalogPage(node, offset.toLong(), LEGACY_PAGE_COUNT, true)
+        }
+        if (parentId.length > MAX_NODE_LENGTH || !MediaBrowsePolicy.isCatalogNode(parentId)) return null
+        val page = options?.getInt(MediaBrowserCompat.EXTRA_PAGE, -1) ?: -1
+        val size = options?.getInt(MediaBrowserCompat.EXTRA_PAGE_SIZE, -1) ?: -1
+        if (page == -1 && size == -1) return CatalogPage(parentId, 0, LEGACY_PAGE_COUNT, true)
+        if (page < 0 || size !in 1..MAX_PAGE_COUNT) return null
+        return CatalogPage(parentId, page.toLong() * size, size, false)
+    }
+
+    private fun loadChildren(
+        parentId: String,
+        result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
+        options: Bundle?,
     ) {
+        val page = catalogPage(parentId, options)
         // The framework exposes the remote identity only during this callback, not in the coroutine.
         val browser = runCatching { currentBrowserInfo }.getOrNull()
         val hasRead = hasAudioPermission()
         if (!hasRead) invalidateCatalog()
-        if (closing || !hasRead || !canBrowseCatalog(browser) || !MediaBrowsePolicy.isCatalogNode(parentId)) {
+        if (closing || !hasRead || !canBrowseCatalog(browser) || page == null) {
             result.sendResult(mutableListOf())
             return
         }
-        if (parentId == MediaBrowsePolicy.ROOT_ID) {
-            result.sendResult(mutableListOf(
-                browsableItem(MediaBrowsePolicy.SONGS_ID, getString(R.string.menu_songs)),
-                browsableItem(MediaBrowsePolicy.ALBUMS_ID, getString(R.string.menu_albums)),
-                browsableItem(MediaBrowsePolicy.ARTISTS_ID, getString(R.string.menu_artists)),
-            ))
+        if (page.node == MediaBrowsePolicy.ROOT_ID) {
+            val ids = listOf(MediaBrowsePolicy.SONGS_ID, MediaBrowsePolicy.ALBUMS_ID, MediaBrowsePolicy.ARTISTS_ID)
+            val labels = listOf(R.string.menu_songs, R.string.menu_albums, R.string.menu_artists)
+            result.sendResult(pageItems(page, ids.indices.toList()) { index ->
+                browsableItem(ids[index], getString(labels[index]))
+            })
             return
         }
         if (pending.size >= MAX_PENDING_BROWSES) {
@@ -139,7 +173,7 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         handler.postDelayed(query.timeout, BROWSE_TIMEOUT_MS)
         query.job = serviceScope.launch {
             try {
-                val items = buildChildren(parentId, epoch)
+                val items = buildChildren(page, epoch)
                 val stillHasRead = hasAudioPermission()
                 val allowed = !closing && stillHasRead && epoch == cacheEpoch && canBrowseCatalog(browser)
                 if (!stillHasRead) invalidateCatalog()
@@ -187,40 +221,53 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         return MediaBrowsePolicy.canBrowseCatalog(trusted, prefs.getBoolean(PREF_EXTERNAL_CATALOG, false))
     }
 
-    private suspend fun buildChildren(parentId: String, epoch: Long): MutableList<MediaBrowserCompat.MediaItem> {
+    private suspend fun buildChildren(page: CatalogPage, epoch: Long): MutableList<MediaBrowserCompat.MediaItem> {
         val library = loadLibrary(epoch) ?: return mutableListOf()
+        val node = page.node
         return when {
-            parentId == MediaBrowsePolicy.SONGS_ID ->
-                library.tracks.map { playableTrackItem(it) }.toMutableList()
+            node == MediaBrowsePolicy.SONGS_ID -> pageItems(page, library.tracks, ::playableTrackItem)
 
-            parentId == MediaBrowsePolicy.ALBUMS_ID -> library.albums.map { album ->
-                browsableItem(
-                    "${MediaBrowsePolicy.ALBUM_ID}:${album.id}",
-                    album.name,
-                    album.artist,
+            node == MediaBrowsePolicy.ALBUMS_ID -> pageItems(page, library.albums) { album ->
+                val id = "${MediaBrowsePolicy.ALBUM_ID}:${album.id}"
+                if (id.length > MAX_NODE_LENGTH) null else browsableItem(
+                    id, album.name, album.artist,
                     catalogArt(album.albumArtUri) ?: catalogArt(album.songs.firstOrNull()?.mediaStoreAlbumArtUri)
                 )
-            }.toMutableList()
-
-            parentId.startsWith("${MediaBrowsePolicy.ALBUM_ID}:") -> {
-                val key = parentId.substringAfter(':')
-                val album = library.albums.firstOrNull { it.id == key }
-                album?.songs?.map { playableTrackItem(it) }?.toMutableList() ?: mutableListOf()
             }
 
-            parentId == MediaBrowsePolicy.ARTISTS_ID -> library.artists.map { artist ->
-                browsableItem("${MediaBrowsePolicy.ARTIST_ID}:${artist.id}", artist.name, "${artist.albumCount} albums")
-            }.toMutableList()
-
-            parentId.startsWith("${MediaBrowsePolicy.ARTIST_ID}:") -> {
-                val key = parentId.substringAfter(':')
-                val artist = library.artists.firstOrNull { it.id == key }
-                artist?.songs?.map { playableTrackItem(it) }?.toMutableList() ?: mutableListOf()
+            node.startsWith("${MediaBrowsePolicy.ALBUM_ID}:") -> {
+                val album = library.albums.firstOrNull { it.id == node.substringAfter(':') }
+                pageItems(page, album?.songs.orEmpty(), ::playableTrackItem)
             }
 
-            // This service never queries playlists or play statistics; those stay in the local app.
+            node == MediaBrowsePolicy.ARTISTS_ID -> pageItems(page, library.artists) { artist ->
+                val id = "${MediaBrowsePolicy.ARTIST_ID}:${artist.id}"
+                if (id.length > MAX_NODE_LENGTH) null else browsableItem(id, artist.name, "${artist.albumCount} albums")
+            }
+
+            node.startsWith("${MediaBrowsePolicy.ARTIST_ID}:") -> {
+                val artist = library.artists.firstOrNull { it.id == node.substringAfter(':') }
+                pageItems(page, artist?.songs.orEmpty(), ::playableTrackItem)
+            }
+
+            // The exported service still never queries local playlists or play statistics.
             else -> mutableListOf()
         }
+    }
+
+    private fun <T> pageItems(
+        page: CatalogPage,
+        all: List<T>,
+        convert: (T) -> MediaBrowserCompat.MediaItem?,
+    ): MutableList<MediaBrowserCompat.MediaItem> {
+        if (page.offset >= all.size.toLong()) return mutableListOf()
+        val start = page.offset.toInt()
+        val end = minOf(page.offset + page.count, all.size.toLong()).toInt()
+        val result = all.subList(start, end).mapNotNull(convert).toMutableList()
+        if (page.continuation && end < all.size) {
+            result.add(browsableItem("$MORE_PREFIX$end:${page.node}", getString(R.string.media_browser_more_items)))
+        }
+        return result
     }
 
     private suspend fun loadLibrary(epoch: Long): MusicLibrary.Library? = scanGate.withLock {
@@ -251,8 +298,8 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         return MediaBrowserCompat.MediaItem(
             MediaDescriptionCompat.Builder()
                 .setMediaId(id)
-                .setTitle(title)
-                .setSubtitle(subtitle)
+                .setTitle(title.take(MAX_LABEL_LENGTH))
+                .setSubtitle(subtitle?.take(MAX_LABEL_LENGTH))
                 .setIconUri(catalogArt(icon))
                 .build(),
             MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
@@ -263,9 +310,9 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         return MediaBrowserCompat.MediaItem(
             MediaDescriptionCompat.Builder()
                 .setMediaId("${MediaBrowsePolicy.ID_TRACK}:${track.id}")
-                .setTitle(track.title)
-                .setSubtitle(track.artist)
-                .setDescription(track.album)
+                .setTitle(track.title.take(MAX_LABEL_LENGTH))
+                .setSubtitle(track.artist.take(MAX_LABEL_LENGTH))
+                .setDescription(track.album.take(MAX_LABEL_LENGTH))
                 .setIconUri(catalogArt(track.albumArtUri) ?: catalogArt(track.mediaStoreAlbumArtUri))
                 .build(),
             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
@@ -273,12 +320,19 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     }
 
     /** Android may accept MediaStore artwork; do not expose local cache paths or file:// URIs. */
-    private fun catalogArt(uri: Uri?): Uri? = uri?.takeIf { it.scheme == "content" && it.authority == "media" }
+    private fun catalogArt(uri: Uri?): Uri? = uri?.takeIf {
+        it.scheme == "content" && it.authority == "media" && it.toString().length <= 256
+    }
 
     companion object {
         private const val PREF_EXTERNAL_CATALOG = "external_media_catalog"
         private const val MAX_PENDING_BROWSES = 12
         private const val BROWSE_TIMEOUT_MS = 10000L
         private const val CACHE_LIFETIME_MS = 30000L
+        private const val MAX_PAGE_COUNT = 100
+        private const val LEGACY_PAGE_COUNT = MAX_PAGE_COUNT - 1
+        private const val MAX_NODE_LENGTH = 512
+        private const val MAX_LABEL_LENGTH = 128
+        private const val MORE_PREFIX = "more:"
     }
 }

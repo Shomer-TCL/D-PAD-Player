@@ -44,7 +44,7 @@ The planned release tag for 0.9.8 (version code 17) is `android-v0.9.8`. Check t
 
 ## Media browsing outside the app
 
-Local playlists, Recently played, and Most played remain in the app and are never returned by its external media browser. Android-trusted media controllers can browse songs, albums, and artists. For a compatible car display or other media browser that Android does not trust, turn on **Share library with other media apps** in Settings; it is off by default. This option shares the catalog with other media browsers generally, not just one car or app. It does not share playlists or history. Playback notifications and system media controls do not require this option.
+Local playlists, Recently played, and Most played remain in the app and are never returned by its external media browser. Android-trusted media controllers can browse songs, albums, and artists. For a compatible car display or other media browser that Android does not trust, turn on **Share library with other media apps** in Settings; it is off by default. This option shares the catalog with other media browsers generally, not just one car or app. It does not share playlists or history. Playback notifications and system media controls do not require this option. Large external lists are served in pages. On browsers without pagination, open **More items** for the next set.
 
 ## Build from source
 

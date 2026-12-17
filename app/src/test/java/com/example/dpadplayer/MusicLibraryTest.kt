@@ -155,4 +155,25 @@ class MusicLibraryTest {
 
         assertEquals(listOf(t1, t2), resolved)
     }
+    @Test
+    fun playlistImportRejectsAmbiguousAndRemoteBasenames() {
+        val a = makeTrack(1, "First", "Artist", "Album", 1, filePath = "/music/a/song.mp3")
+        val b = makeTrack(2, "Second", "Artist", "Album", 1, filePath = "/music/b/song.mp3")
+        val solo = makeTrack(3, "Solo", "Artist", "Album", 1, filePath = "/music/solo.mp3")
+        val resolved = PlaylistIo.resolveEntriesToTracks(
+            listOf("song.mp3", "https://example.test/solo.mp3", "solo.mp3", "/music/a/song.mp3"),
+            listOf(a, b, solo)
+        )
+        assertEquals(listOf(solo, a), resolved)
+    }
+
+    @Test
+    fun playlistM3uSanitizesCommentMetadataAndReadsBom() {
+        val song = makeTrack(1, "First\nLine", "Artist", "Album", 1, filePath = "/music/a.mp3")
+        val encoded = PlaylistIo.buildM3uContent("My\nList", listOf(song))
+        val parsed = PlaylistIo.parseM3u("\uFEFF" + encoded)
+        assertEquals("My List", parsed.title)
+        assertEquals(listOf("/music/a.mp3"), parsed.entries)
+    }
+
 }

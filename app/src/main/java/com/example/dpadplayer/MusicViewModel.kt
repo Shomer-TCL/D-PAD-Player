@@ -3,6 +3,7 @@ package com.example.dpadplayer
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
@@ -292,32 +293,23 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = db.playlistDao().getSongsForPlaylistOnce(playlistId)
-            val startPos = existing.size
-            db.playlistDao().insertSongs(newTracks.mapIndexed { i, t ->
-                PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = startPos + i)
-            })
+            db.playlistDao().appendTracks(playlistId, newTracks.map { it.id })
         }
     }
 
-    fun rewritePlaylist(playlistId: Long, newTracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().clearPlaylist(playlistId)
-            db.playlistDao().insertSongs(newTracks.mapIndexed { i, t ->
-                PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = i)
-            })
-        }
+    suspend fun playlistRowVersion(playlistId: Long): List<Long> =
+        db.playlistDao().getSongsForPlaylistOnce(playlistId).map { it.rowId }
+
+    suspend fun rewritePlaylist(playlistId: Long, expectedRows: List<Long>, newTracks: List<Track>): Boolean {
+        if (newTracks.isEmpty()) return false
+        return db.playlistDao().replaceSongs(playlistId, expectedRows, newTracks.mapIndexed { i, t ->
+            PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = i)
+        })
     }
 
     fun removeSongFromPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             db.playlistDao().removeSongFromPlaylist(playlistId, trackId)
-            // Re-compact positions
-            val remaining = db.playlistDao().getSongsForPlaylistOnce(playlistId)
-            db.playlistDao().clearPlaylist(playlistId)
-            db.playlistDao().insertSongs(remaining.mapIndexed { i, s ->
-                s.copy(rowId = 0, position = i)
-            })
         }
     }
 
@@ -328,13 +320,22 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         return rows.mapNotNull { trackMap[it.trackId] }
     }
 
+    suspend fun resolveTracksForExport(playlistId: Long): List<Track>? {
+        val rows = db.playlistDao().rowsForExport(playlistId) ?: return null
+        val trackMap = (_tracks.value ?: emptyList()).groupBy { it.id }
+        return rows.map { row -> trackMap[row.trackId]?.singleOrNull() ?: return null }
+    }
+
     fun observePlaylistTracks(playlistId: Long): LiveData<List<Track>> {
-        return db.playlistDao().getSongsForPlaylist(playlistId)
-            .map { rows ->
+        val rows = db.playlistDao().getSongsForPlaylist(playlistId).asLiveData()
+        return MediatorLiveData<List<Track>>().apply {
+            fun publish() {
                 val trackMap = (_tracks.value ?: emptyList()).associateBy { it.id }
-                rows.mapNotNull { row -> trackMap[row.trackId] }
+                value = rows.value.orEmpty().mapNotNull { trackMap[it.trackId] }
             }
-            .asLiveData()
+            addSource(rows) { publish() }
+            addSource(_tracks) { publish() }
+        }
     }
 
     // ── Setters (called by MainActivity from service callbacks) ───────────────

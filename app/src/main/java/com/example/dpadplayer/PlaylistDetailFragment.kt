@@ -16,7 +16,10 @@ import com.example.dpadplayer.db.PlaylistEntity
 import com.example.dpadplayer.dpad.PageMenuHost
 import com.example.dpadplayer.playback.Track
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.lifecycleScope
 
 /**
@@ -172,33 +175,74 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
     }
 
     private fun importM3u(uri: android.net.Uri) {
-        val ctx = context ?: return
-        lifecycleScope.launch {
-            val content = PlaylistIo.readM3uFromUri(ctx, uri)
+        val ctx = context?.applicationContext ?: return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val id = playlistId
+        if (id < 0) return
+        owner.lifecycleScope.launch {
+            val content = withContext(Dispatchers.IO) { PlaylistIo.readM3uFromUri(ctx, uri) }
             if (content.isNullOrBlank()) {
                 toast(getString(R.string.msg_m3u_read_failed))
                 return@launch
             }
-            val parsed = PlaylistIo.parseM3u(content)
-            val allTracks = viewModel.tracks.value ?: emptyList()
-            val resolved = PlaylistIo.resolveEntriesToTracks(parsed.entries, allTracks)
+            val allTracks = viewModel.tracks.value.orEmpty()
+            val (resolved, skipped) = withContext(Dispatchers.Default) {
+                val parsed = PlaylistIo.parseM3u(content)
+                val matches = PlaylistIo.resolveEntriesToTracks(parsed.entries, allTracks)
+                matches to (parsed.entries.size - matches.size)
+            }
             if (resolved.isEmpty()) {
                 toast(getString(R.string.msg_m3u_no_matches))
                 return@launch
             }
-            viewModel.rewritePlaylist(playlistId, resolved)
-            toast(resources.getQuantityString(R.plurals.msg_m3u_imported, resolved.size, resolved.size))
+            val expectedRows = try {
+                viewModel.playlistRowVersion(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast(getString(R.string.msg_m3u_import_failed))
+                return@launch
+            }
+            if (viewLifecycleOwnerLiveData.value !== owner ||
+                !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+            AlertDialog.Builder(requireContext())
+                .setTitle(R.string.dialog_m3u_replace_title)
+                .setMessage(getString(R.string.dialog_m3u_replace_body, resolved.size, skipped))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_replace_playlist) { _, _ ->
+                    owner.lifecycleScope.launch {
+                        val ok = try {
+                            viewModel.rewritePlaylist(id, expectedRows, resolved)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (ok) toast(resources.getQuantityString(R.plurals.msg_m3u_imported, resolved.size, resolved.size))
+                        else toast(getString(R.string.msg_m3u_import_failed))
+                    }
+                }.show()
         }
     }
 
     private fun exportM3u(uri: android.net.Uri) {
-        val ctx = context ?: return
-        lifecycleScope.launch {
-            val tracks = viewModel.resolvePlaylistTracks(playlistId)
-            val name = viewModel.playlists.value?.find { it.id == playlistId }?.name
+        val ctx = context?.applicationContext ?: return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val id = playlistId
+        if (id < 0) return
+        owner.lifecycleScope.launch {
+            val name = viewModel.playlists.value?.find { it.id == id }?.name
                 ?: getString(R.string.menu_playlists)
-            val content = PlaylistIo.buildM3uContent(name, tracks)
-            val ok = PlaylistIo.writeM3uToUri(ctx, uri, content)
+            val ok = try {
+                val tracks = viewModel.resolveTracksForExport(id)
+                tracks != null && withContext(Dispatchers.IO) {
+                    PlaylistIo.writeM3uToUri(ctx, uri, PlaylistIo.buildM3uContent(name, tracks))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             toast(getString(if (ok) R.string.msg_m3u_exported else R.string.msg_m3u_export_failed))
         }
     }

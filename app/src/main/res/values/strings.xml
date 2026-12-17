@@ -267,6 +267,10 @@
     <string name="msg_equalizer_unavailable">Equalizer unavailable right now</string>
     <string name="msg_no_system_equalizer">No system equalizer found</string>
     <string name="msg_moved_queue_item">Moved “%1$s” to position %2$d</string>
+    <string name="dialog_m3u_replace_title">Replace this playlist?</string>
+    <string name="dialog_m3u_replace_body">This replaces its current tracks with %1$d matching tracks from the file. Unavailable or ambiguous entries: %2$d.</string>
+    <string name="action_replace_playlist">Replace</string>
+    <string name="msg_m3u_import_failed">The playlist could not be replaced. Its tracks were not changed by this import.</string>
     <string name="msg_m3u_read_failed">Could not read the M3U file</string>
     <string name="msg_m3u_no_matches">No matching local tracks found in that M3U</string>
     <string name="msg_m3u_exported">Playlist exported</string>

@@ -78,7 +78,7 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
     fun getSongsForPlaylist(playlistId: Long): Flow<List<PlaylistSongEntity>>
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, rowId ASC")
     suspend fun getSongsForPlaylistOnce(playlistId: Long): List<PlaylistSongEntity>
 
     @Insert
@@ -87,7 +87,32 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId")
     suspend fun clearPlaylist(playlistId: Long)
 
-    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId AND rowId IN (SELECT rowId FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId LIMIT 1)")
+    @Transaction
+    suspend fun replaceSongs(playlistId: Long, expectedRows: List<Long>, songs: List<PlaylistSongEntity>): Boolean {
+        if (getPlaylist(playlistId) == null ||
+            getSongsForPlaylistOnce(playlistId).map { it.rowId } != expectedRows) return false
+        clearPlaylist(playlistId)
+        insertSongs(songs)
+        return true
+    }
+
+    @Transaction
+    suspend fun rowsForExport(playlistId: Long): List<PlaylistSongEntity>? =
+        if (getPlaylist(playlistId) == null) null else getSongsForPlaylistOnce(playlistId)
+
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlistId = :playlistId")
+    suspend fun nextSongPosition(playlistId: Long): Int
+
+    @Transaction
+    suspend fun appendTracks(playlistId: Long, trackIds: List<Long>) {
+        if (trackIds.isEmpty() || getPlaylist(playlistId) == null) return
+        val start = nextSongPosition(playlistId)
+        insertSongs(trackIds.mapIndexed { index, id ->
+            PlaylistSongEntity(playlistId = playlistId, trackId = id, position = start + index)
+        })
+    }
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId AND rowId IN (SELECT rowId FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId ORDER BY position, rowId LIMIT 1)")
     suspend fun removeSongFromPlaylist(playlistId: Long, trackId: Long)
 }
 

@@ -300,6 +300,7 @@ class PlaybackService : Service() {
         cancelCatalogPlay()
         isTransitioning = true
         currentIndex = index
+        if (shuffleOn) alignShuffleCursor()
         pausedForTransientFocusLoss = false
         player.playWhenReady = false
         val selected = tracks[index]
@@ -533,6 +534,7 @@ class PlaybackService : Service() {
                 return
             }
             shuffleOn -> {
+                alignShuffleCursor()
                 shufflePos = (shufflePos + 1) % shuffleOrder.size
                 prepareAndPlay(shuffleOrder[shufflePos])
             }
@@ -558,6 +560,7 @@ class PlaybackService : Service() {
         }
         when {
             shuffleOn -> {
+                alignShuffleCursor()
                 shufflePos = ((shufflePos - 1) + shuffleOrder.size) % shuffleOrder.size
                 prepareAndPlay(shuffleOrder[shufflePos])
             }
@@ -579,6 +582,7 @@ class PlaybackService : Service() {
             notifyQueueChanged()
             return
         }
+        if (shuffleOn) alignShuffleCursor()
         val insertIndex = currentIndex + 1
         tracks.add(insertIndex, track)
         if (shuffleOn) {
@@ -600,6 +604,7 @@ class PlaybackService : Service() {
             notifyQueueChanged()
             return
         }
+        if (shuffleOn) alignShuffleCursor()
         tracks.add(track)
         if (shuffleOn) {
             shuffleOrder.add(tracks.size - 1)
@@ -611,6 +616,16 @@ class PlaybackService : Service() {
     fun cycleRepeat() {
         repeatMode = (repeatMode + 1) % 3
         onRepeatChanged?.invoke(repeatMode)
+    }
+
+    private fun alignShuffleCursor() {
+        // Direct queue selections and initial library seeding can bypass shuffled navigation.
+        if (shuffleOrder.size != tracks.size) {
+            buildShuffleOrder()
+        } else if (shuffleOrder.getOrNull(shufflePos) != currentIndex) {
+            val position = shuffleOrder.indexOf(currentIndex)
+            if (position >= 0) shufflePos = position else buildShuffleOrder()
+        }
     }
 
     private fun buildShuffleOrder() {

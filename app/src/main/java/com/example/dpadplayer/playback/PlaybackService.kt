@@ -462,6 +462,17 @@ class PlaybackService : Service() {
         }
     }
 
+    fun togglePlayback() {
+        if (isStoppingService) return
+        // isPlaying is false while buffering or temporarily paused by audio focus.
+        // A local toggle must still be able to cancel that pending playback.
+        if (player.playWhenReady || pausedForTransientFocusLoss || catalogPlayJob != null) {
+            pausePlayback()
+        } else {
+            requestAudioFocusAndPlay()
+        }
+    }
+
     private fun pausePlayback(releaseAudioFocus: Boolean = true) {
         player.pause()
         if (releaseAudioFocus) {

@@ -124,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        pendingBackPress = pendingBackPress?.copy(entryId = null)
         super.onStop()
         android.util.Log.d("MainAct", "onStop bound=$bound")
         if (bound) {
@@ -234,7 +235,40 @@ class MainActivity : AppCompatActivity() {
 
     // ── D-pad key handling ─────────────────────────────────────────────────────
 
+    private data class BackPress(val deviceId: Int, val downTime: Long, val entryId: Int?)
+    private var pendingBackPress: BackPress? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) pendingBackPress = pendingBackPress?.copy(entryId = null)
+    }
+
+    private fun handleStackBack(event: KeyEvent): Boolean {
+        val manager = supportFragmentManager
+        val count = manager.backStackEntryCount
+        val entryId = if (count == 0) null else manager.getBackStackEntryAt(count - 1).id
+        val pending = pendingBackPress
+        val matches = pending != null && pending.deviceId == event.deviceId &&
+            pending.downTime == event.downTime
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            pendingBackPress = if (entryId == null) null
+                else BackPress(event.deviceId, event.downTime, entryId.takeIf { hasWindowFocus() })
+            return pendingBackPress != null
+        }
+        if (!matches) return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            pendingBackPress = null
+            val ownedEntry = pending?.entryId
+            if (!event.isCanceled && hasWindowFocus() && !manager.isStateSaved &&
+                ownedEntry != null && ownedEntry == entryId
+            ) manager.popBackStack()
+        }
+        return true
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Own both halves of a physical Back press when navigating the app stack.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && handleStackBack(event)) return true
         // Left soft key / Menu: open the focused row's menu, else the page menu.
         // A focused text field keeps these keys.
         if (DpadKeys.isMenu(event.keyCode) && !DpadKeys.isTextField(currentFocus)) {
@@ -248,13 +282,6 @@ class MainActivity : AppCompatActivity() {
 
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                // Back key always pops the stack
-                KeyEvent.KEYCODE_BACK -> {
-                    if (supportFragmentManager.backStackEntryCount > 0) {
-                        supportFragmentManager.popBackStack()
-                        return true
-                    }
-                }
                 // Media keys work from any screen
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayPause(); return true }
                 KeyEvent.KEYCODE_MEDIA_NEXT       -> { sendCmd("NEXT"); return true }
@@ -313,8 +340,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun togglePlayPause() {
-        val svc = service ?: return
-        if (svc.isPlaying) sendCmd("PAUSE") else sendCmd("PLAY")
+        service?.togglePlayback()
     }
 
     fun playTrack(index: Int) {

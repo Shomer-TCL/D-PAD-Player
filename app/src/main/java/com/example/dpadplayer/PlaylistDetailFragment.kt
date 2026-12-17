@@ -98,9 +98,9 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
         )
         var playlistTracks: List<Track> = emptyList()
         fun updatePlayingTrack() {
-            val currentTrackId = (activity as? MainActivity)?.currentTrack()?.id
+            val currentTrackUri = (activity as? MainActivity)?.currentTrack()?.uri
             adapter.setSelectedIndex(
-                if (currentTrackId == null) -1 else playlistTracks.indexOfFirst { it.id == currentTrackId }
+                if (currentTrackUri == null) -1 else playlistTracks.indexOfFirst { it.uri == currentTrackUri }
             )
         }
         adapter.menuClickListener = menu@{ anchor, track, index ->
@@ -214,6 +214,15 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
         val id = playlistId
         if (id < 0) return
         owner.lifecycleScope.launch {
+            // Bind consent to the rows visible at admission, before a slow document read.
+            val expectedRows = try {
+                viewModel.playlistRowVersion(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast(getString(R.string.msg_m3u_import_failed))
+                return@launch
+            }
             val content = withContext(Dispatchers.IO) { PlaylistIo.readM3uFromUri(ctx, uri) }
             if (content.isNullOrBlank()) {
                 toast(getString(R.string.msg_m3u_read_failed))
@@ -229,16 +238,21 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
                 toast(getString(R.string.msg_m3u_no_matches))
                 return@launch
             }
-            val expectedRows = try {
-                viewModel.playlistRowVersion(id)
+            if (viewLifecycleOwnerLiveData.value !== owner ||
+                !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+            val rowsUnchanged = try {
+                viewModel.playlistRowVersion(id) == expectedRows
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                toast(getString(R.string.msg_m3u_import_failed))
-                return@launch
+                false
             }
             if (viewLifecycleOwnerLiveData.value !== owner ||
                 !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+            if (!rowsUnchanged) {
+                toast(getString(R.string.msg_m3u_import_failed))
+                return@launch
+            }
             AlertDialog.Builder(requireContext())
                 .setTitle(R.string.dialog_m3u_replace_title)
                 .setMessage(getString(R.string.dialog_m3u_replace_body, resolved.size, skipped))

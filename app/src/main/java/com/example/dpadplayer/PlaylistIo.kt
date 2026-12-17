@@ -35,7 +35,9 @@ object PlaylistIo {
         if (entries.isEmpty() || tracks.isEmpty()) return emptyList()
 
         val byUri = tracks.filter { it.uri != null }.groupBy { it.uri.toString() }
-        val byPath = tracks.filter { it.filePath.isNotBlank() }.groupBy { normalizePath(it.filePath) }
+        val withPath = tracks.filter { it.filePath.isNotBlank() }
+        val exactPaths = withPath.groupBy { it.filePath }
+        val byPath = withPath.groupBy { normalizePath(it.filePath) }
         val byName = tracks.filter { it.filePath.isNotBlank() }
             .groupBy { fileNameFromPath(it.filePath).lowercase(Locale.US) }
 
@@ -47,11 +49,19 @@ object PlaylistIo {
                 continue
             }
             val source = if (entry.startsWith("file:", ignoreCase = true)) {
-                Uri.parse(entry).path ?: continue
+                val fileUri = Uri.parse(entry)
+                if (!fileUri.authority.isNullOrEmpty() &&
+                    !fileUri.authority.equals("localhost", ignoreCase = true)) continue
+                fileUri.path ?: continue
             } else {
                 // Do not interpret a remote or unknown URI as a same-named local track.
                 if (entry.contains("://") || entry.startsWith("content:", ignoreCase = true)) continue
                 entry
+            }
+            val exact = exactPaths[source]
+            if (exact != null) {
+                exact.singleOrNull()?.let { resolved.add(it) }
+                continue
             }
             val matches = byPath[normalizePath(source)]
             val direct = matches?.singleOrNull()
@@ -82,7 +92,11 @@ object PlaylistIo {
                 .append(" - ")
                 .append(oneLine(track.title))
                 .append('\n')
-            val entry = track.filePath.ifBlank { track.uri.toString() }
+            val path = track.filePath
+            // A path the parser would trim or treat as a directive cannot round-trip as text.
+            val entry = path.takeIf {
+                it.isNotBlank() && it == it.trim() && !it.startsWith("#") && '\r' !in it && '\n' !in it
+            } ?: requireNotNull(track.uri).toString()
             require(entry.isNotBlank() && '\r' !in entry && '\n' !in entry)
             builder.append(entry).append('\n')
         }
@@ -108,6 +122,7 @@ object PlaylistIo {
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
+                    if (count == 0) return null
                     if (result.length + count > 2_000_000) return null
                     result.append(buffer, 0, count)
                 }

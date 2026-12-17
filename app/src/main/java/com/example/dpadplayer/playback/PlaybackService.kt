@@ -98,6 +98,9 @@ class PlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
+    private var focusAvailable = false
+    private var unrecordedPlay: Track? = null
     private var isStoppingService = false
     private var pausedForTransientFocusLoss = false
     private var wasDucked = false
@@ -177,6 +180,11 @@ class PlaybackService : Service() {
                 android.util.Log.d("PlaybackSvc", "onIsPlayingChanged isPlaying=$isPlaying")
                 updatePlaybackState()
                 if (isPlaying) {
+                    val started = unrecordedPlay
+                    if (started != null && player.currentMediaItem?.mediaId == started.uri.toString()) {
+                        unrecordedPlay = null
+                        recordPlayStat(started.id)
+                    }
                     tryStartForeground()
                     startPositionPolling()
                 } else {
@@ -284,8 +292,12 @@ class PlaybackService : Service() {
         if (index < 0 || index >= tracks.size) { isTransitioning = false; return }
         isTransitioning = true
         currentIndex = index
+        pausedForTransientFocusLoss = false
+        player.playWhenReady = false
+        val selected = tracks[index]
+        unrecordedPlay = selected
         player.clearMediaItems()
-        player.setMediaItem(MediaItem.fromUri(tracks[index].uri))
+        player.setMediaItem(MediaItem.Builder().setMediaId(selected.uri.toString()).setUri(selected.uri).build())
         player.prepare()
 
         // Request audio focus before playing
@@ -319,7 +331,6 @@ class PlaybackService : Service() {
         updateMetadata(index)
         updatePlaybackState()
         onTrackChanged?.invoke(index)
-        recordPlayStat(tracks[index].id)
         isTransitioning = false
     }
 
@@ -341,71 +352,88 @@ class PlaybackService : Service() {
         }
     }
 
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focus ->
+    private fun handleAudioFocusChange(focus: Int) {
         when (focus) {
             AudioManager.AUDIOFOCUS_LOSS -> {
+                focusAvailable = false
                 pausedForTransientFocusLoss = false
-                if (player.isPlaying) {
-                    pausePlayback(releaseAudioFocus = false)
-                }
+                if (player.playWhenReady) pausePlayback(releaseAudioFocus = false)
                 abandonAudioFocus()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (player.isPlaying) {
+                focusAvailable = false
+                if (player.playWhenReady) {
                     pausedForTransientFocusLoss = true
                     pausePlayback(releaseAudioFocus = false)
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 if (pauseWhenDucked()) {
-                    if (player.isPlaying) {
+                    focusAvailable = false
+                    if (player.playWhenReady) {
                         pausedForTransientFocusLoss = true
                         pausePlayback(releaseAudioFocus = false)
                     }
-                } else if (player.isPlaying) {
+                } else if (player.playWhenReady) {
                     player.volume = DUCK_VOLUME
                     wasDucked = true
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                focusAvailable = true
                 if (wasDucked) {
                     player.volume = NORMAL_VOLUME
                     wasDucked = false
                 }
-                if (pausedForTransientFocusLoss && !player.isPlaying) {
-                    pausedForTransientFocusLoss = false
-                    player.play()
-                }
+                val resume = pausedForTransientFocusLoss
+                pausedForTransientFocusLoss = false
+                if (resume && !isStoppingService && player.currentMediaItem != null) player.play()
             }
         }
     }
 
     private fun requestAudioFocus(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build())
-                .setWillPauseWhenDucked(pauseWhenDucked())
-                .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                .build()
-            audioManager.requestAudioFocus(audioFocusRequest!!) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(audioFocusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) ==
-                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (isStoppingService) return false
+        if (focusListener != null) return focusAvailable
+        lateinit var listener: AudioManager.OnAudioFocusChangeListener
+        listener = AudioManager.OnAudioFocusChangeListener { focus ->
+            mainHandler.post {
+                if (focusListener === listener && !isStoppingService) handleAudioFocusChange(focus)
+            }
         }
+        focusListener = listener
+        val granted = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                    .setWillPauseWhenDucked(pauseWhenDucked())
+                    .setOnAudioFocusChangeListener(listener, mainHandler)
+                    .build()
+                audioFocusRequest = request
+                audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) ==
+                        AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (granted) focusAvailable = true
+        else abandonAudioFocus()
+        return granted
     }
 
     private fun requestAudioFocusAndPlay() {
-        if (requestAudioFocus()) {
-            if (tracks.isEmpty()) return
-            if (!player.isCurrentMediaItemSeekable && player.playbackState == Player.STATE_IDLE) {
-                prepareAndPlay(currentIndex)
-            } else {
-                player.play()
-            }
+        if (currentIndex !in tracks.indices || isStoppingService) return
+        if (player.currentMediaItem == null || player.playbackState == Player.STATE_IDLE) {
+            prepareAndPlay(currentIndex)
+        } else if (requestAudioFocus()) {
+            pausedForTransientFocusLoss = false
+            player.play()
         }
     }
 
@@ -423,15 +451,25 @@ class PlaybackService : Service() {
     }
 
     private fun abandonAudioFocus() {
+        val listener = focusListener
+        val request = audioFocusRequest
+        focusListener = null
+        audioFocusRequest = null
+        focusAvailable = false
+        pausedForTransientFocusLoss = false
         if (wasDucked) {
             player.volume = NORMAL_VOLUME
             wasDucked = false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(audioFocusChangeListener)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (request != null) audioManager.abandonAudioFocusRequest(request)
+            } else if (listener != null) {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(listener)
+            }
+        } catch (_: RuntimeException) {
+            // Local ownership is already invalidated; late callbacks cannot resume playback.
         }
     }
 
@@ -440,6 +478,7 @@ class PlaybackService : Service() {
     }
 
     fun playTracks(newTracks: List<Track>, startIndex: Int) {
+        if (startIndex !in newTracks.indices || isStoppingService) return
         tracks.clear()
         tracks.addAll(newTracks)
         if (shuffleOn) buildShuffleOrder()

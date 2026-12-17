@@ -53,32 +53,53 @@ class MainActivity : AppCompatActivity() {
 
     // Service binding
     private var service: PlaybackService? = null
-    private var bound = false
+    private var registeredConnection: ServiceConnection? = null
+    private var callbackOwner: Any? = null
 
-    private val connection = object : ServiceConnection {
+    private fun newConnection(): ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            service = (binder as PlaybackService.LocalBinder).getService()
-            bound = true
-            // Push current track list into service only if the service queue is empty
+            if (registeredConnection !== this) return
+            val svc = (binder as? PlaybackService.LocalBinder)?.getService() ?: return
+            detachPlaybackCallbacks()
+            service = svc
             viewModel.tracks.value?.let { tracks ->
-                if (service!!.tracks.isEmpty() && tracks.isNotEmpty()) {
-                    service!!.tracks.addAll(tracks)
-                    // (Optional) service!!.notifyQueueChanged() if you exposed it publicly
-                }
+                if (svc.tracks.isEmpty() && tracks.isNotEmpty()) svc.tracks.addAll(tracks)
             }
-            // Restore selected index in adapter
-            val idx = service!!.currentIndex
-            if (idx >= 0) viewModel.setCurrentIndex(idx)
-            
-            // Set initial queue state to ViewModel
-            viewModel.setQueue(service!!.tracks.toList())
-            
             setupServiceCallbacks()
+            viewModel.setQueue(svc.tracks.toList())
+            viewModel.setCurrentIndex(svc.currentIndex)
+            viewModel.setPlaying(svc.isPlaying)
+            viewModel.setPosition(svc.currentPosition)
+            viewModel.setShuffleOn(svc.shuffleOn)
+            viewModel.setRepeatMode(svc.repeatMode)
         }
+
         override fun onServiceDisconnected(name: ComponentName) {
-            bound = false
-            service = null
+            if (registeredConnection !== this) return
+            // The registration remains active and Android may reconnect it.
+            detachPlaybackCallbacks()
+            viewModel.setCurrentIndex(-1)
+            viewModel.setQueue(emptyList())
+            viewModel.setPlaying(false)
+            viewModel.setPosition(0L)
+            viewModel.setSleepTimerRemainingMs(-1L)
         }
+    }
+
+    private fun detachPlaybackCallbacks() {
+        val svc = service
+        val owner = callbackOwner
+        service = null
+        callbackOwner = null
+        if (svc == null || owner == null || svc.uiCallbackOwner !== owner) return
+        svc.uiCallbackOwner          = null
+        svc.onTrackChanged           = null
+        svc.onPlaybackStateChanged   = null
+        svc.onPositionChanged        = null
+        svc.onShuffleChanged         = null
+        svc.onRepeatChanged          = null
+        svc.onQueueChanged           = null
+        svc.onSleepTimerChanged      = null
     }
 
     private val requestPermissionLauncher =
@@ -119,25 +140,20 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         Intent(this, PlaybackService::class.java).also { intent ->
             ContextCompat.startForegroundService(this, intent)
+            val connection = newConnection()
+            registeredConnection = connection
+            // Even a false return requires releasing this registration in onStop.
             bindService(intent, connection, BIND_AUTO_CREATE)
         }
     }
 
     override fun onStop() {
         pendingBackPress = pendingBackPress?.copy(entryId = null)
+        val connection = registeredConnection
+        registeredConnection = null
+        detachPlaybackCallbacks()
+        if (connection != null) unbindService(connection)
         super.onStop()
-        android.util.Log.d("MainAct", "onStop bound=$bound")
-        if (bound) {
-            service?.onTrackChanged         = null
-            service?.onPlaybackStateChanged = null
-            service?.onPositionChanged      = null
-            service?.onShuffleChanged       = null
-            service?.onRepeatChanged        = null
-            service?.onQueueChanged         = null
-            service?.onSleepTimerChanged    = null
-            unbindService(connection)
-            bound = false
-        }
     }
 
     // ── Fragment navigation ────────────────────────────────────────────────────
@@ -499,38 +515,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupServiceCallbacks() {
         val svc = service ?: return
+        val owner = Any()
+        callbackOwner = owner
+        svc.uiCallbackOwner = owner
+        fun current() = service === svc && callbackOwner === owner && svc.uiCallbackOwner === owner
         svc.onTrackChanged = { index ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setCurrentIndex(index)
             }
         }
         svc.onPlaybackStateChanged = { isPlaying ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setPlaying(isPlaying)
             }
         }
         svc.onPositionChanged = { pos ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setPosition(pos)
             }
         }
         svc.onShuffleChanged = { on ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setShuffleOn(on)
             }
         }
         svc.onRepeatChanged = { mode ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setRepeatMode(mode)
             }
         }
         svc.onQueueChanged = { q ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setQueue(q)
             }
         }
         svc.onSleepTimerChanged = { remaining ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setSleepTimerRemainingMs(remaining)
             }
         }

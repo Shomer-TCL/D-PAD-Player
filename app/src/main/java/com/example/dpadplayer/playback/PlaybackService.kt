@@ -129,6 +129,9 @@ class PlaybackService : Service() {
     private val shuffleOrder = mutableListOf<Int>()
     private var shufflePos   = 0  // position within shuffleOrder
 
+    // One activity owns the current UI callbacks; old teardown must not clear a replacement.
+    internal var uiCallbackOwner: Any? = null
+
     // Callbacks for bound UI
     var onTrackChanged: ((Int) -> Unit)? = null
     var onPlaybackStateChanged: ((Boolean) -> Unit)? = null

@@ -25,18 +25,15 @@ object DpadKeys {
     fun isTextField(view: View?): Boolean = view is EditText
 
     /**
-     * True when a text field holds focus and the cursor can still move in [keyCode]'s
-     * direction, so Left/Right belong to the field rather than to tab switching.
+     * True when a text field holds focus and its selection can collapse or
+     * the cursor can still move, so Left/Right belong to the field.
      */
     fun cursorOwns(view: View?, keyCode: Int): Boolean {
         val field = view as? EditText ?: return false
         val text = field.text ?: return false
-        if (text.isEmpty()) return false
-        val start = field.selectionStart
-        val end = field.selectionEnd
         return when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> minOf(start, end) > 0
-            KeyEvent.KEYCODE_DPAD_RIGHT -> maxOf(start, end) < text.length
+            KeyEvent.KEYCODE_DPAD_LEFT -> ownsHorizontalEdit(text.length, field.selectionStart, field.selectionEnd, left = true)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> ownsHorizontalEdit(text.length, field.selectionStart, field.selectionEnd, left = false)
             else -> false
         }
     }

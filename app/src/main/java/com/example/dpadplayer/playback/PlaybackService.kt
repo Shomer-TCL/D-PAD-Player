@@ -306,14 +306,13 @@ class PlaybackService : Service() {
             }
             // If enrichment provided new album art or updated metadata, apply it
             ensureActive()
-            if (index in tracks.indices) {
-                val old = tracks[index]
-                if (enriched != old) {
-                    tracks[index] = enriched
-                    // Notify listeners on main thread (we are already on Main)
-                    onTrackChanged?.invoke(index)
-                    if (player.isPlaying && index == currentIndex) updateMetadata(index)
+            if (replaceOwnedQueueEntries(tracks, t, enriched)) {
+                val active = currentIndex
+                if (tracks.getOrNull(active) === enriched) {
+                    onTrackChanged?.invoke(active)
+                    if (player.isPlaying) updateMetadata(active)
                 }
+                notifyQueueChanged()
             }
         }
 
@@ -552,14 +551,12 @@ class PlaybackService : Service() {
         batchEnrichmentJob?.cancel()
         batchEnrichmentJob = serviceScope.launch {
             val snapshot = tracks.toList()
-            for (i in snapshot.indices) {
-                val t = snapshot[i]
+            for (t in snapshot) {
                 if (t.filePath.isNotBlank() && t.albumArtUri == t.mediaStoreAlbumArtUri) {
                     val enriched = withContext(Dispatchers.IO) { MediaStoreScanner.enrichTrack(applicationContext, t) }
                     ensureActive()
-                    if (i in tracks.indices && enriched != tracks[i]) {
-                        tracks[i] = enriched
-                        mainHandler.post { onQueueChanged?.invoke(tracks.toList()) }
+                    if (replaceOwnedQueueEntries(tracks, t, enriched)) {
+                        notifyQueueChanged()
                     }
                 }
                 try { delay(1000L) } catch (_: Exception) { break }

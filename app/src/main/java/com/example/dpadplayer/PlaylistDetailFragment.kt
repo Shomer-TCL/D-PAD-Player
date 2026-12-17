@@ -297,6 +297,7 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
 
     private fun showRenameDialog() {
         val editText = EditText(requireContext())
+        val owner = viewLifecycleOwner
         val current = viewModel.playlists.value?.find { it.id == playlistId }?.name ?: ""
         editText.setText(current)
         editText.selectAll()
@@ -309,8 +310,13 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
                 if (newName.isEmpty()) {
                     toast(getString(R.string.msg_playlist_rename_empty))
                 } else if (newName != current) {
-                    viewModel.renamePlaylist(playlistId, newName)
-                    toast(getString(R.string.msg_playlist_renamed, newName))
+                    if (viewLifecycleOwnerLiveData.value !== owner) return@setPositiveButton
+                    owner.lifecycleScope.launch {
+                        val renamed = playlistMutation { viewModel.renamePlaylist(playlistId, newName) }
+                        if (viewLifecycleOwnerLiveData.value !== owner) return@launch
+                        if (renamed) toast(getString(R.string.msg_playlist_renamed, newName))
+                        else toast(getString(R.string.msg_playlist_change_failed))
+                    }
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)
@@ -318,18 +324,34 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
     }
 
     private fun confirmDelete() {
+        val owner = viewLifecycleOwner
         val name = viewModel.playlists.value?.find { it.id == playlistId }?.name ?: ""
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.dialog_delete_playlist_title)
             .setMessage(getString(R.string.dialog_delete_playlist_message, name))
             .setPositiveButton(R.string.dialog_delete) { _, _ ->
-                viewModel.deletePlaylist(playlistId)
-                parentFragmentManager.popBackStack()
-                toast(getString(R.string.msg_playlist_deleted, name))
+                if (viewLifecycleOwnerLiveData.value !== owner) return@setPositiveButton
+                owner.lifecycleScope.launch {
+                    val deleted = playlistMutation { viewModel.deletePlaylist(playlistId) }
+                    if (viewLifecycleOwnerLiveData.value !== owner) return@launch
+                    if (deleted) {
+                        if (isResumed) parentFragmentManager.popBackStack()
+                        toast(getString(R.string.msg_playlist_deleted, name))
+                    } else toast(getString(R.string.msg_playlist_change_failed))
+                }
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
+
+    private suspend fun playlistMutation(run: suspend () -> Boolean): Boolean =
+        try {
+            run()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
 
     private fun toast(message: CharSequence) {
         (activity as? MainActivity)?.showMessage(message)

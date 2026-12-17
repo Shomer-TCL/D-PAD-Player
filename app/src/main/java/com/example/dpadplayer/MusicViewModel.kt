@@ -289,35 +289,23 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Playlist operations ───────────────────────────────────────────────────
 
-    fun createPlaylist(name: String, tracks: List<Track> = emptyList()) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val id = db.playlistDao().insertPlaylist(PlaylistEntity(name = name))
-            if (tracks.isNotEmpty()) {
-                db.playlistDao().insertSongs(tracks.mapIndexed { i, t ->
-                    PlaylistSongEntity(playlistId = id, trackId = t.id, position = i)
-                })
+    suspend fun createPlaylist(name: String, tracks: List<Track> = emptyList()): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                db.playlistDao().createWithTracks(name, tracks.map { it.id })
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
             }
         }
-    }
 
-    fun renamePlaylist(playlistId: Long, newName: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().renamePlaylist(playlistId, newName)
-        }
-    }
+    suspend fun renamePlaylist(playlistId: Long, newName: String): Boolean =
+        withContext(Dispatchers.IO) { db.playlistDao().renamePlaylist(playlistId, newName) == 1 }
 
-    fun deletePlaylist(playlist: PlaylistEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().deletePlaylist(playlist)
-        }
-    }
-
-    fun deletePlaylist(playlistId: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val playlist = db.playlistDao().getPlaylist(playlistId) ?: return@launch
-            db.playlistDao().deletePlaylist(playlist)
-        }
-    }
+    suspend fun deletePlaylist(playlistId: Long): Boolean =
+        withContext(Dispatchers.IO) { db.playlistDao().deletePlaylist(playlistId) == 1 }
 
     fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>) {
         viewModelScope.launch(Dispatchers.IO) {

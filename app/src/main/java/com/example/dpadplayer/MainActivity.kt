@@ -479,8 +479,13 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.action_create) { _, _ ->
                 val name = editText.text.toString().trim()
                 if (name.isNotEmpty()) {
-                    viewModel.createPlaylist(name, listOf(track))
-                    showMessage(getString(R.string.msg_playlist_created, name))
+                    lifecycleScope.launch {
+                        val created = viewModel.createPlaylist(name, listOf(track))
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                            showMessage(if (created) getString(R.string.msg_playlist_created, name)
+                                else getString(R.string.msg_playlist_change_failed))
+                        }
+                    }
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)

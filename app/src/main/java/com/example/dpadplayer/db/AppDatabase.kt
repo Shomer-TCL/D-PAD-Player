@@ -68,10 +68,10 @@ interface PlaylistDao {
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
     @Query("UPDATE playlists SET name = :name WHERE id = :id")
-    suspend fun renamePlaylist(id: Long, name: String)
+    suspend fun renamePlaylist(id: Long, name: String): Int
 
-    @Delete
-    suspend fun deletePlaylist(playlist: PlaylistEntity)
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long): Int
 
     // ── Songs ─────────────────────────────────────────────────────────────────
 
@@ -83,6 +83,16 @@ interface PlaylistDao {
 
     @Insert
     suspend fun insertSongs(songs: List<PlaylistSongEntity>)
+
+    @Transaction
+    suspend fun createWithTracks(name: String, trackIds: List<Long>) {
+        val id = insertPlaylist(PlaylistEntity(name = name))
+        if (trackIds.isNotEmpty()) {
+            insertSongs(trackIds.mapIndexed { position, trackId ->
+                PlaylistSongEntity(playlistId = id, trackId = trackId, position = position)
+            })
+        }
+    }
 
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId")
     suspend fun clearPlaylist(playlistId: Long)

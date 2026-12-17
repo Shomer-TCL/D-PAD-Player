@@ -115,7 +115,20 @@ class ArtistDetailFragment : Fragment() {
 
         var focusRequested = false
         viewModel.artists.observe(viewLifecycleOwner) { artists ->
-            val artist = artists.find { it.id == artistId } ?: return@observe
+            val artist = artists.find { it.id == artistId }
+            if (artist == null) {
+                albumAdapter.update(emptyList())
+                songAdapter.updateTracks(emptyList())
+                view.findViewById<View>(R.id.artist_scroll).visibility = View.GONE
+                val stateRoot = view.findViewById<View>(R.id.state_container)
+                stateRoot.visibility = View.VISIBLE
+                StateViewBinder(stateRoot).showEmpty(
+                    titleText = getString(R.string.empty_title_artist_empty),
+                    bodyText = getString(R.string.empty_body_artist_empty),
+                    iconRes = R.drawable.ic_person
+                )
+                return@observe
+            }
             tvName.text = artist.name
 
             albumAdapter.update(artist.albums)

@@ -68,10 +68,29 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
             parentFragmentManager.popBackStack()
         }
 
+        var playlistSlots: List<MusicViewModel.PlaylistSlot> = emptyList()
+        val owner = viewLifecycleOwner
+        var playbackRequest = 0L
         val adapter = TrackAdapter(
             items = emptyList(),
-            onTrackClick = { index ->
-                (activity as? MainActivity)?.playPlaylist(playlistId, index)
+            onTrackClick = play@{ index ->
+                val selected = playlistSlots.getOrNull(index) ?: return@play
+                val request = ++playbackRequest
+                owner.lifecycleScope.launch {
+                    val latest = try {
+                        viewModel.resolvePlaylistSlots(playlistId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (request != playbackRequest || viewLifecycleOwnerLiveData.value !== owner || !isResumed) return@launch
+                    val currentIndex = latest.indexOfFirst { slot ->
+                        slot.rowId == selected.rowId && slot.track.uri == selected.track.uri
+                    }
+                    if (currentIndex < 0) toast(getString(R.string.msg_playlist_slot_changed))
+                    else (activity as? MainActivity)?.playTracks(latest.map { it.track }, currentIndex)
+                }
             },
             onMenuClick = { anchor, track, _ ->
                 (activity as? MainActivity)?.showTrackMenu(anchor, track)
@@ -84,12 +103,25 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
                 if (currentTrackId == null) -1 else playlistTracks.indexOfFirst { it.id == currentTrackId }
             )
         }
-        adapter.menuClickListener = { anchor, track, _ ->
+        adapter.menuClickListener = menu@{ anchor, track, index ->
+            val selected = playlistSlots.getOrNull(index)?.takeIf { it.track.uri == track.uri } ?: return@menu
             val popup = android.widget.PopupMenu(requireContext(), anchor)
-            popup.menu.add(0, 1, 0, "Remove from playlist")
+            popup.menu.add(0, 1, 0, getString(R.string.action_remove_playlist_slot))
             popup.setOnMenuItemClickListener { item ->
-                if (item.itemId == 1) viewModel.removeSongFromPlaylist(playlistId, track.id)
-                true
+                if (item.itemId != 1 || viewLifecycleOwnerLiveData.value !== owner) false
+                else {
+                    owner.lifecycleScope.launch {
+                        val removed = try {
+                            viewModel.removePlaylistSlot(playlistId, selected)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!removed) toast(getString(R.string.msg_playlist_slot_changed))
+                    }
+                    true
+                }
             }
             popup.show()
         }
@@ -107,9 +139,11 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
         viewModel.queue.observe(viewLifecycleOwner) { updatePlayingTrack() }
 
         // Observe playlist songs
-        viewModel.observePlaylistTracks(playlistId).observe(viewLifecycleOwner) { tracks ->
+        viewModel.observePlaylistSlots(playlistId).observe(viewLifecycleOwner) { slots ->
+            playlistSlots = slots
+            val tracks = slots.map { it.track }
             playlistTracks = tracks
-            adapter.updateTracks(tracks)
+            adapter.updateTracks(tracks, slots.map { it.rowId })
             updatePlayingTrack()
             bindListState(
                 root = view,

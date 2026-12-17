@@ -229,15 +229,6 @@ class MainActivity : AppCompatActivity() {
         service?.playTracks(tracks, startIndex)
     }
 
-    fun playPlaylist(playlistId: Long, startIndex: Int) {
-        lifecycleScope.launch {
-            val tracks = viewModel.resolvePlaylistTracks(playlistId)
-            if (tracks.isNotEmpty()) {
-                playTracks(tracks, startIndex.coerceIn(0, tracks.size - 1))
-            }
-        }
-    }
-
     private fun isPlayerVisible() =
         supportFragmentManager.findFragmentByTag(TAG_PLAYER)?.isVisible == true
 

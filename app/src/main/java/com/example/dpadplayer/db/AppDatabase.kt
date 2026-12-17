@@ -75,7 +75,7 @@ interface PlaylistDao {
 
     // ── Songs ─────────────────────────────────────────────────────────────────
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, rowId ASC")
     fun getSongsForPlaylist(playlistId: Long): Flow<List<PlaylistSongEntity>>
 
     @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, rowId ASC")
@@ -112,8 +112,8 @@ interface PlaylistDao {
         })
     }
 
-    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId AND rowId IN (SELECT rowId FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId ORDER BY position, rowId LIMIT 1)")
-    suspend fun removeSongFromPlaylist(playlistId: Long, trackId: Long)
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND rowId = :rowId AND trackId = :trackId")
+    suspend fun removePlaylistSlot(playlistId: Long, rowId: Long, trackId: Long): Int
 }
 
 @Dao

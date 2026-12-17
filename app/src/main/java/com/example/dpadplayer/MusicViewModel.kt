@@ -307,18 +307,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    fun removeSongFromPlaylist(playlistId: Long, trackId: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().removeSongFromPlaylist(playlistId, trackId)
+    data class PlaylistSlot(val rowId: Long, val track: Track)
+
+    suspend fun removePlaylistSlot(playlistId: Long, slot: PlaylistSlot): Boolean =
+        db.playlistDao().removePlaylistSlot(playlistId, slot.rowId, slot.track.id) == 1
+
+    /** Resolve only unambiguous media IDs; don't substitute another volume's track. */
+    private fun resolvePlaylistSlots(rows: List<PlaylistSongEntity>): List<PlaylistSlot> {
+        val trackMap = _tracks.value.orEmpty().groupBy { it.id }
+        return rows.mapNotNull { row ->
+            trackMap[row.trackId]?.singleOrNull()?.let { PlaylistSlot(row.rowId, it) }
         }
     }
 
-    /** Resolve a playlist's track IDs into Track objects (in order). */
-    suspend fun resolvePlaylistTracks(playlistId: Long): List<Track> {
-        val rows = db.playlistDao().getSongsForPlaylistOnce(playlistId)
-        val trackMap = (_tracks.value ?: emptyList()).associateBy { it.id }
-        return rows.mapNotNull { trackMap[it.trackId] }
-    }
+    suspend fun resolvePlaylistSlots(playlistId: Long): List<PlaylistSlot> =
+        resolvePlaylistSlots(db.playlistDao().getSongsForPlaylistOnce(playlistId))
 
     suspend fun resolveTracksForExport(playlistId: Long): List<Track>? {
         val rows = db.playlistDao().rowsForExport(playlistId) ?: return null
@@ -326,13 +329,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         return rows.map { row -> trackMap[row.trackId]?.singleOrNull() ?: return null }
     }
 
-    fun observePlaylistTracks(playlistId: Long): LiveData<List<Track>> {
+    fun observePlaylistSlots(playlistId: Long): LiveData<List<PlaylistSlot>> {
         val rows = db.playlistDao().getSongsForPlaylist(playlistId).asLiveData()
-        return MediatorLiveData<List<Track>>().apply {
-            fun publish() {
-                val trackMap = (_tracks.value ?: emptyList()).associateBy { it.id }
-                value = rows.value.orEmpty().mapNotNull { trackMap[it.trackId] }
-            }
+        return MediatorLiveData<List<PlaylistSlot>>().apply {
+            fun publish() { value = resolvePlaylistSlots(rows.value.orEmpty()) }
             addSource(rows) { publish() }
             addSource(_tracks) { publish() }
         }

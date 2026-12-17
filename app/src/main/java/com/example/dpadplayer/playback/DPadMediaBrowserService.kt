@@ -1,13 +1,20 @@
 package com.example.dpadplayer.playback
 
+import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.Process
 import android.net.Uri
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.session.MediaSessionCompat
+import androidx.core.content.ContextCompat
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.MediaSessionManager
 import androidx.preference.PreferenceManager
@@ -17,20 +24,33 @@ import com.example.dpadplayer.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class DPadMediaBrowserService : MediaBrowserServiceCompat() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var mediaSession: MediaSessionCompat? = null
-    private var cachedTracks: List<Track> = emptyList()
+    private val handler = Handler(Looper.getMainLooper())
+    private val scanGate = Mutex()
     private var cachedLibrary: MusicLibrary.Library? = null
+    private var cachedAt = 0L
+    private var cacheEpoch = 0L
+    private var closing = false
+    private data class PendingBrowse(val timeout: Runnable, var job: Job? = null)
+    private val pending = mutableMapOf<Result<MutableList<MediaBrowserCompat.MediaItem>>, PendingBrowse>()
     private val prefs by lazy { PreferenceManager.getDefaultSharedPreferences(this) }
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == PREF_EXTERNAL_CATALOG) notifyChildrenChanged(MediaBrowsePolicy.ROOT_ID)
+        if (key == PREF_EXTERNAL_CATALOG) {
+            invalidateCatalog()
+            pending.keys.toList().forEach { finishBrowse(it, mutableListOf()) }
+            notifyChildrenChanged(MediaBrowsePolicy.ROOT_ID)
+        }
     }
 
     override fun onCreate() {
@@ -55,7 +75,7 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
                 }
 
                 override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
-                    if (!canBrowseCatalog(currentController())) return
+                    if (!canBrowseCatalog(currentController()) || !hasAudioPermission()) return
                     val trackId = MediaBrowsePolicy.playableTrackId(mediaId) ?: return
                     startPlaybackServiceCommand(
                         PlaybackService.COMMAND_PLAY_TRACK_ID,
@@ -69,7 +89,10 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        closing = true
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        invalidateCatalog()
+        pending.keys.toList().forEach { finishBrowse(it, mutableListOf()) }
         mediaSession?.release()
         mediaSession = null
         serviceScope.cancel()
@@ -91,7 +114,9 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
     ) {
         // The framework exposes the remote identity only during this callback, not in the coroutine.
         val browser = runCatching { currentBrowserInfo }.getOrNull()
-        if (!canBrowseCatalog(browser) || !MediaBrowsePolicy.isCatalogNode(parentId)) {
+        val hasRead = hasAudioPermission()
+        if (!hasRead) invalidateCatalog()
+        if (closing || !hasRead || !canBrowseCatalog(browser) || !MediaBrowsePolicy.isCatalogNode(parentId)) {
             result.sendResult(mutableListOf())
             return
         }
@@ -103,19 +128,53 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
             ))
             return
         }
-        result.detach()
-        serviceScope.launch {
-            val items = try {
-                buildChildren(parentId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SecurityException) {
-                // The app's music permission can be revoked while a browse request is running.
-                mutableListOf()
-            }
-            // Do not return pending results if broader browsing was switched off in the meantime.
-            result.sendResult(if (canBrowseCatalog(browser)) items else mutableListOf())
+        if (pending.size >= MAX_PENDING_BROWSES) {
+            result.sendResult(mutableListOf())
+            return
         }
+        result.detach()
+        val epoch = cacheEpoch
+        val query = PendingBrowse(Runnable { finishBrowse(result, mutableListOf()) })
+        pending[result] = query
+        handler.postDelayed(query.timeout, BROWSE_TIMEOUT_MS)
+        query.job = serviceScope.launch {
+            try {
+                val items = buildChildren(parentId, epoch)
+                val stillHasRead = hasAudioPermission()
+                val allowed = !closing && stillHasRead && epoch == cacheEpoch && canBrowseCatalog(browser)
+                if (!stillHasRead) invalidateCatalog()
+                finishBrowse(result, if (allowed) items else mutableListOf())
+            } catch (cancelled: CancellationException) {
+                finishBrowse(result, mutableListOf())
+                throw cancelled
+            } catch (_: Exception) {
+                // A detached request must finish even if the provider/cache fails.
+                finishBrowse(result, mutableListOf())
+            }
+        }
+    }
+
+    private fun finishBrowse(
+        result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
+        items: MutableList<MediaBrowserCompat.MediaItem>,
+    ) {
+        val query = pending.remove(result) ?: return
+        handler.removeCallbacks(query.timeout)
+        query.job?.cancel()
+        // A disconnected remote client cannot be retried with stale catalog items.
+        runCatching { result.sendResult(items) }
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun invalidateCatalog() {
+        cacheEpoch++
+        cachedLibrary = null
+        cachedAt = 0L
     }
 
     private fun currentController(): MediaSessionManager.RemoteUserInfo? =
@@ -128,8 +187,8 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         return MediaBrowsePolicy.canBrowseCatalog(trusted, prefs.getBoolean(PREF_EXTERNAL_CATALOG, false))
     }
 
-    private suspend fun buildChildren(parentId: String): MutableList<MediaBrowserCompat.MediaItem> {
-        val library = loadLibrary()
+    private suspend fun buildChildren(parentId: String, epoch: Long): MutableList<MediaBrowserCompat.MediaItem> {
+        val library = loadLibrary(epoch) ?: return mutableListOf()
         return when {
             parentId == MediaBrowsePolicy.SONGS_ID ->
                 library.tracks.map { playableTrackItem(it) }.toMutableList()
@@ -164,21 +223,17 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
-    private suspend fun loadLibrary(): MusicLibrary.Library {
-        cachedLibrary?.let { return it }
-        val tracks = loadTracksForBrowse()
-        val library = MusicLibrary.build(tracks)
-        cachedLibrary = library
-        return library
-    }
-
-    private suspend fun loadTracksForBrowse(): List<Track> {
-        if (cachedTracks.isNotEmpty()) return cachedTracks
-        val loaded = withContext(Dispatchers.IO) {
-            MediaStoreScanner.loadTracks(applicationContext, "title")
+    private suspend fun loadLibrary(epoch: Long): MusicLibrary.Library? = scanGate.withLock {
+        if (closing || !hasAudioPermission() || epoch != cacheEpoch) return@withLock null
+        val now = SystemClock.elapsedRealtime()
+        cachedLibrary?.takeIf { now - cachedAt < CACHE_LIFETIME_MS }?.let { return@withLock it }
+        val library = withContext(Dispatchers.IO) {
+            MusicLibrary.build(MediaStoreScanner.loadTracks(applicationContext, "title"))
         }
-        cachedTracks = loaded
-        return loaded
+        if (closing || !hasAudioPermission() || epoch != cacheEpoch) return@withLock null
+        cachedLibrary = library
+        cachedAt = SystemClock.elapsedRealtime()
+        library
     }
 
     private fun startPlaybackServiceCommand(action: String, extras: Bundle? = null) {
@@ -222,5 +277,8 @@ class DPadMediaBrowserService : MediaBrowserServiceCompat() {
 
     companion object {
         private const val PREF_EXTERNAL_CATALOG = "external_media_catalog"
+        private const val MAX_PENDING_BROWSES = 12
+        private const val BROWSE_TIMEOUT_MS = 10000L
+        private const val CACHE_LIFETIME_MS = 30000L
     }
 }

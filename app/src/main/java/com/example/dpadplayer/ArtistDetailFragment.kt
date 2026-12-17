@@ -119,6 +119,7 @@ class ArtistDetailFragment : Fragment() {
             if (artist == null) {
                 albumAdapter.update(emptyList())
                 songAdapter.updateTracks(emptyList())
+                songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
                 view.findViewById<View>(R.id.artist_scroll).visibility = View.GONE
                 val stateRoot = view.findViewById<View>(R.id.state_container)
                 stateRoot.visibility = View.VISIBLE
@@ -136,6 +137,7 @@ class ArtistDetailFragment : Fragment() {
             recyclerAlbums.visibility  = if (artist.albums.isEmpty()) View.GONE else View.VISIBLE
 
             songAdapter.updateTracks(artist.songs)
+            songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
             tvSectionSongs.visibility = if (artist.songs.isEmpty()) View.GONE else View.VISIBLE
             recyclerSongs.visibility  = if (artist.songs.isEmpty()) View.GONE else View.VISIBLE
 
@@ -164,6 +166,7 @@ class ArtistDetailFragment : Fragment() {
             }
         }
 
-        viewModel.currentIndex.observe(viewLifecycleOwner) { songAdapter.setSelectedIndex(it) }
+        viewModel.currentIndex.observe(viewLifecycleOwner) { songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
+        viewModel.queue.observe(viewLifecycleOwner) { songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
     }
 }

@@ -64,6 +64,7 @@ class SongsTabFragment : Fragment(), TabWithRecycler {
                 filtered.isEmpty() && !isLoading && !isSearching &&
                 (recycler.hasFocus() || rescanAction.hasFocus() || view.findFocus() == null)
             adapter.updateTracks(filtered)
+            adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
             bindListState(
                 root = view,
                 itemCount = filtered.size,
@@ -88,7 +89,8 @@ class SongsTabFragment : Fragment(), TabWithRecycler {
         viewModel.tracks.observe(viewLifecycleOwner) { refreshTracks() }
         viewModel.searchQuery.observe(viewLifecycleOwner) { refreshTracks() }
         viewModel.isScanning.observe(viewLifecycleOwner) { refreshTracks() }
-        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedIndex(it) }
+        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
+        viewModel.queue.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
     }
 
     private fun showTrackMenu(anchor: View, track: com.example.dpadplayer.playback.Track) {
@@ -107,7 +109,7 @@ class SongsTabFragment : Fragment(), TabWithRecycler {
             if (focusedRescan) return@post
 
             // Otherwise focus the selected track or the first visible child.
-            val preferred = lastFocusedPos.takeIf { it >= 0 } ?: (viewModel.currentIndex.value ?: 0)
+            val preferred = lastFocusedPos.takeIf { it >= 0 } ?: (adapter.indexForSource((activity as? MainActivity)?.currentTrack()?.uri).takeIf { it >= 0 } ?: 0)
             val lm = recycler.layoutManager
             var target: View? = null
             try { target = lm?.findViewByPosition(preferred) } catch (_: Exception) { }

@@ -51,6 +51,21 @@ class TrackAdapter(
         diff.dispatchUpdatesTo(this)
     }
 
+    /** Map the active source to this adapter, never to a position in a different queue. */
+    fun indexForSource(uri: android.net.Uri?): Int {
+        if (uri == null) return -1
+        var found = -1
+        items.forEachIndexed { index, item ->
+            if (item.uri == uri) {
+                if (found != -1) return -1
+                found = index
+            }
+        }
+        return found
+    }
+
+    fun setSelectedSource(uri: android.net.Uri?) = setSelectedIndex(indexForSource(uri))
+
     fun setSelectedIndex(index: Int) {
         val old = selectedIndex
         selectedIndex = index

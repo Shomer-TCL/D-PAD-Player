@@ -31,6 +31,7 @@ import com.example.dpadplayer.R
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.collection.LruCache
 
 class PlaybackService : Service() {
@@ -101,6 +104,9 @@ class PlaybackService : Service() {
     private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
     private var focusAvailable = false
     private var unrecordedPlay: Track? = null
+    private val catalogScanGate = Mutex()
+    private var catalogPlayRequest = 0L
+    private var catalogPlayJob: Job? = null
     private var isStoppingService = false
     private var pausedForTransientFocusLoss = false
     private var wasDucked = false
@@ -192,12 +198,12 @@ class PlaybackService : Service() {
                     // around (to show the notification and allow resume) or shut
                     // down entirely to avoid wasted background work and battery.
                     stopPositionPolling()
-                    if (shouldStopServiceWhenIdle()) {
+                    if (!isTransitioning && !player.playWhenReady && catalogPlayJob == null && shouldStopServiceWhenIdle()) {
                         // Remove the notification and stop the service so it no longer
                         // appears in the status bar and doesn't keep the process alive.
                         requestServiceStop(removeNotification = true)
                     } else {
-                        if (!keepServiceWhenPaused()) {
+                        if (!isTransitioning && !player.playWhenReady && catalogPlayJob == null && !keepServiceWhenPaused()) {
                             requestServiceStop(removeNotification = true)
                             return
                         }
@@ -209,7 +215,7 @@ class PlaybackService : Service() {
                 onPlaybackStateChanged?.invoke(isPlaying)
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) next()
+                if (state == Player.STATE_ENDED && catalogPlayJob == null) next()
             }
         })
 
@@ -277,6 +283,7 @@ class PlaybackService : Service() {
         albumArtCache.evictAll()
         cancelSleepTimer()
         // Cancel background work
+        cancelCatalogPlay()
         serviceScope.cancel()
         abandonAudioFocus()
         mediaSession.isActive = false
@@ -289,7 +296,8 @@ class PlaybackService : Service() {
     // ─── Playback control ─────────────────────────────────────────────────────
 
     fun prepareAndPlay(index: Int) {
-        if (index < 0 || index >= tracks.size) { isTransitioning = false; return }
+        if (index < 0 || index >= tracks.size || isStoppingService) { isTransitioning = false; return }
+        cancelCatalogPlay()
         isTransitioning = true
         currentIndex = index
         pausedForTransientFocusLoss = false
@@ -334,21 +342,36 @@ class PlaybackService : Service() {
         isTransitioning = false
     }
 
+    private fun cancelCatalogPlay() {
+        catalogPlayRequest++
+        catalogPlayJob?.cancel()
+        catalogPlayJob = null
+    }
+
     private fun playTrackById(trackId: Long) {
-        val existingIndex = tracks.indexOfFirst { it.id == trackId }
-        if (existingIndex >= 0) {
-            prepareAndPlay(existingIndex)
-            return
-        }
-        serviceScope.launch {
-            val loaded = withContext(Dispatchers.IO) { MediaStoreScanner.loadTracks(applicationContext, "title") }
-            val idx = loaded.indexOfFirst { it.id == trackId }
-            if (idx < 0) return@launch
-            tracks.clear()
-            tracks.addAll(loaded)
-            prepareAndPlay(idx)
-            notifyQueueChanged()
-            restartBatchEnrichment()
+        if (trackId <= 0L || isStoppingService) return
+        cancelCatalogPlay()
+        val request = catalogPlayRequest
+        catalogPlayJob = serviceScope.launch {
+            try {
+                // A numeric library ID can be ambiguous across removable storage volumes.
+                val all = catalogScanGate.withLock {
+                    withContext(Dispatchers.IO) { MediaStoreScanner.loadTracks(applicationContext, "title") }
+                }
+                if (request != catalogPlayRequest || isStoppingService) return@launch
+                val match = all.singleOrNull { it.id == trackId } ?: return@launch
+                val existingIndex = tracks.indexOfFirst { it.uri == match.uri }
+                // Clear ownership before the common player action cancels older catalog work.
+                catalogPlayJob = null
+                if (existingIndex >= 0) prepareAndPlay(existingIndex)
+                else playTracks(all, all.indexOf(match))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                // Unavailable provider/catalog: leave the user's live playback and queue untouched.
+            } finally {
+                if (request == catalogPlayRequest) catalogPlayJob = null
+            }
         }
     }
 
@@ -428,6 +451,7 @@ class PlaybackService : Service() {
     }
 
     private fun requestAudioFocusAndPlay() {
+        cancelCatalogPlay()
         if (currentIndex !in tracks.indices || isStoppingService) return
         if (player.currentMediaItem == null || player.playbackState == Player.STATE_IDLE) {
             prepareAndPlay(currentIndex)
@@ -440,6 +464,7 @@ class PlaybackService : Service() {
     private fun pausePlayback(releaseAudioFocus: Boolean = true) {
         player.pause()
         if (releaseAudioFocus) {
+            cancelCatalogPlay()
             pausedForTransientFocusLoss = false
             abandonAudioFocus()
         }
@@ -495,13 +520,15 @@ class PlaybackService : Service() {
     private var batchEnrichmentJob: Job? = null
 
     fun next() {
+        cancelCatalogPlay()
         if (isTransitioning) return
         isTransitioning = true
         if (tracks.isEmpty()) { isTransitioning = false; return }
         when {
             repeatMode == REPEAT_ONE -> {
+                player.pause()
                 player.seekTo(0)
-                player.play()
+                requestAudioFocusAndPlay()
                 isTransitioning = false
                 return
             }
@@ -511,11 +538,18 @@ class PlaybackService : Service() {
             }
             repeatMode == REPEAT_ALL -> prepareAndPlay((currentIndex + 1) % tracks.size)
             currentIndex < tracks.size - 1 -> prepareAndPlay(currentIndex + 1)
-            else -> { player.seekTo(0); player.pause() } // end of list, stop
+            else -> {
+                pausePlayback()
+                player.seekTo(0)
+                isTransitioning = false
+                if (!keepServiceWhenPaused()) requestServiceStop(removeNotification = true)
+                else updatePlaybackState()
+            }
         }
     }
 
     fun prev() {
+        cancelCatalogPlay()
         if (isTransitioning) return
         isTransitioning = true
         if (tracks.isEmpty()) { isTransitioning = false; return }
@@ -538,6 +572,7 @@ class PlaybackService : Service() {
     }
 
     fun playNextTrack(track: Track) {
+        cancelCatalogPlay()
         if (tracks.isEmpty()) {
             tracks.add(track)
             prepareAndPlay(0)
@@ -558,6 +593,7 @@ class PlaybackService : Service() {
     }
 
     fun enqueueTrack(track: Track) {
+        cancelCatalogPlay()
         if (tracks.isEmpty()) {
             tracks.add(track)
             prepareAndPlay(0)
@@ -627,6 +663,7 @@ class PlaybackService : Service() {
         if (isStoppingService) return
         android.util.Log.d("PlaybackSvc", "requestServiceStop removeNotification=$removeNotification")
         isStoppingService = true
+        cancelCatalogPlay()
         stopPositionPolling()
         mainHandler.removeCallbacks(metadataNotificationRunnable)
         currentEnrichmentJob?.cancel()
@@ -751,6 +788,7 @@ class PlaybackService : Service() {
 
     fun moveQueueItem(from: Int, to: Int): Boolean {
         if (from !in tracks.indices || to !in tracks.indices || from == to) return false
+        cancelCatalogPlay()
         val moved = tracks.removeAt(from)
         tracks.add(to, moved)
 

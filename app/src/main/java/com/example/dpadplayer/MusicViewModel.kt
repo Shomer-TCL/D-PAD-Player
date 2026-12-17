@@ -12,7 +12,9 @@ import com.example.dpadplayer.db.PlaylistEntity
 import com.example.dpadplayer.db.PlaylistSongEntity
 import com.example.dpadplayer.db.PlayStatEntity
 import com.example.dpadplayer.playback.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
@@ -94,52 +96,78 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     // ── Loading ───────────────────────────────────────────────────────────────
 
     private var loadTracksJob: Job? = null
+    private var scanOwner: Any? = null
 
     private val _isScanning = MutableLiveData<Boolean>(false)
     val isScanning: LiveData<Boolean> = _isScanning
 
-    fun loadTracks(sortOrder: String = "title") {
+    fun loadTracks(sortOrder: String = "title", onFinished: (Int?) -> Unit = {}) {
+        val owner = Any()
+        scanOwner = owner
         loadTracksJob?.cancel()
-        loadTracksJob = viewModelScope.launch(Dispatchers.IO) {
-            _isScanning.postValue(true)
-            val result = MediaStoreScanner.loadTracks(getApplication(), sortOrder)
-            val lib    = MusicLibrary.build(result)
-            // Merge album cache entries to preserve persisted metadata across restarts
-            val merged = try {
-                val db = com.example.dpadplayer.db.AppDatabase.getInstance(getApplication())
-                val caches = db.albumCacheDao().getAll()
-                if (caches.isNotEmpty()) {
-                    val cacheByAlbumId = caches.associateBy { it.albumId }
-                    val albums = lib.albums.map { album ->
-                        val anyId = album.songs.firstOrNull()?.albumId ?: 0L
-                        val c = cacheByAlbumId[anyId]
-                        if (c != null && c.artPath.isNotBlank()) {
-                            album.copy(albumArtUri = android.net.Uri.fromFile(java.io.File(c.artPath)))
-                        } else album
-                    }
-                    lib.copy(albums = albums)
-                } else lib
-            } catch (_: Exception) { lib }
-            _tracks.postValue(result)
-            _library.postValue(merged)
-            _albums.postValue(merged.albums)
-            _artists.postValue(merged.artists)
-            _genres.postValue(merged.genres)
-            publishSmartPlaylists(result)
-            _isScanning.postValue(false)
-
-            // Background enrichment: lazily extract real ID3 tags + artwork for all tracks.
-            // Already-enriched tracks (read from cache) are skipped automatically.
-            delay(2000) // let initial display settle on main thread
-            for (track in result) {
-                if (track.albumArtUri != track.mediaStoreAlbumArtUri) {
-                    continue
+        loadTracksJob = viewModelScope.launch {
+            _isScanning.value = true
+            val resultAndLibrary = try {
+                withContext(Dispatchers.IO) {
+                    val result = MediaStoreScanner.loadTracks(getApplication(), sortOrder)
+                    result to libraryWithCachedArtwork(MusicLibrary.build(result))
                 }
-                MediaStoreScanner.enrichTrack(getApplication(), track)
-                delay(150)
+            } catch (canceled: CancellationException) {
+                throw canceled
+            } catch (_: Exception) {
+                null
+            }
+            if (scanOwner !== owner) return@launch
+            if (resultAndLibrary == null || !MediaStoreScanner.hasAudioPermission(getApplication())) {
+                _isScanning.value = false
+                if (scanOwner === owner) onFinished(null)
+                return@launch
+            }
+
+            val (result, merged) = resultAndLibrary
+            _tracks.value = result
+            _library.value = merged
+            _albums.value = merged.albums
+            _artists.value = merged.artists
+            _genres.value = merged.genres
+            publishSmartPlaylists(result)
+            _isScanning.value = false
+            if (scanOwner !== owner) return@launch
+            onFinished(result.size)
+
+            withContext(Dispatchers.IO) {
+                delay(2000) // Let initial display settle before optional enrichment.
+                for (track in result) {
+                    if (!MediaStoreScanner.hasAudioPermission(getApplication())) break
+                    if (track.albumArtUri != track.mediaStoreAlbumArtUri) continue
+                    MediaStoreScanner.enrichTrack(getApplication(), track)
+                    delay(150)
+                }
             }
         }
     }
+
+    // Merge optional album cache entries off-main; cancellation is not a cache miss.
+    private suspend fun libraryWithCachedArtwork(lib: MusicLibrary.Library): MusicLibrary.Library =
+        try {
+            val db = com.example.dpadplayer.db.AppDatabase.getInstance(getApplication())
+            val caches = db.albumCacheDao().getAll()
+            if (caches.isNotEmpty()) {
+                val cacheByAlbumId = caches.associateBy { it.albumId }
+                val albums = lib.albums.map { album ->
+                    val anyId = album.songs.firstOrNull()?.albumId ?: 0L
+                    val c = cacheByAlbumId[anyId]
+                    if (c != null && c.artPath.isNotBlank()) {
+                        album.copy(albumArtUri = android.net.Uri.fromFile(java.io.File(c.artPath)))
+                    } else album
+                }
+                lib.copy(albums = albums)
+            } else lib
+        } catch (canceled: CancellationException) {
+            throw canceled
+        } catch (_: Exception) {
+            lib
+        }
 
     override fun onCleared() {
         super.onCleared()

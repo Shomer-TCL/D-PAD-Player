@@ -586,31 +586,22 @@ class MainActivity : AppCompatActivity() {
         return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun onPermissionGranted() {
+    private fun onPermissionGranted(reportSuccess: Boolean = false) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val sortOrder = prefs.getString("sort_order", "title") ?: "title"
-        viewModel.loadTracks(sortOrder)
+        viewModel.loadTracks(sortOrder) { count ->
+            if (isFinishing || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                return@loadTracks
+            }
+            if (count == null) showMessage(getString(R.string.scan_failed))
+            else if (reportSuccess) showMessage(getString(R.string.scan_complete, count))
+        }
     }
 
     fun rescanLibrary() {
         if (hasStoragePermission()) {
-            onPermissionGranted()
             showMessage(getString(R.string.msg_rescanning_library))
-            // Replace the "scanning" message with a result once the scan lands,
-            // so the user always gets a definite outcome.
-            viewModel.isScanning.observe(this, object : androidx.lifecycle.Observer<Boolean> {
-                private var done = false
-                override fun onChanged(scanning: Boolean) {
-                    if (!scanning && !done) {
-                        done = true
-                        showMessage(getString(
-                            R.string.scan_complete,
-                            viewModel.tracks.value?.size ?: 0
-                        ))
-                        viewModel.isScanning.removeObserver(this)
-                    }
-                }
-            })
+            onPermissionGranted(reportSuccess = true)
         } else {
             checkPermissionsAndLoad()
         }

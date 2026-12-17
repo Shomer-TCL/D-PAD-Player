@@ -52,7 +52,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
         // Sort order — reload tracks with new ordering
         findPreference<ListPreference>("sort_order")?.setOnPreferenceChangeListener { _, newValue ->
-            viewModel.loadTracks(newValue as String)
+            viewModel.loadTracks(newValue as String) { count ->
+                if (count == null && isResumed) {
+                    (activity as? MainActivity)?.showMessage(getString(R.string.scan_failed))
+                }
+            }
             true
         }
 

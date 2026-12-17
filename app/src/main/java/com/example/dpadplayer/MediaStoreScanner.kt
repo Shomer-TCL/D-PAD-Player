@@ -1,11 +1,17 @@
 package com.example.dpadplayer
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 // MediaMetadataRetriever was previously used; we now use jaudiotagger for robust tag parsing
 import android.net.Uri
 import android.os.Build
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,22 +45,35 @@ object MediaStoreScanner {
     private val defaultScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
 
-    suspend fun loadTracks(context: Context, sortOrder: String = "title"): List<Track> {
-        val raw = collectRawRows(context)
+    fun hasAudioPermission(context: Context): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    suspend fun loadTracks(
+        context: Context, sortOrder: String = "title", requireAllVolumes: Boolean = false
+    ): List<Track> {
+        if (!hasAudioPermission(context)) throw SecurityException("Audio permission unavailable")
+        val raw = collectRawRows(context, requireAllVolumes)
         // Load track cache to avoid re-enriching files that were previously processed.
         val db = try { AppDatabase.getInstance(context) } catch (_: Exception) { null }
         val rawUris = raw.map { it.uri.toString() }
-        val cacheRows = if (db != null && rawUris.isNotEmpty()) {
-            val chunkSize = 900
-            rawUris
-                .chunked(chunkSize)
-                .flatMap { chunk -> db.trackCacheDao().getBySourceUris(chunk) }
-        } else {
+        val cacheRows = try {
+            if (db != null && rawUris.isNotEmpty()) {
+                rawUris.chunked(900).flatMap { chunk -> db.trackCacheDao().getBySourceUris(chunk) }
+            } else emptyList()
+        } catch (canceled: CancellationException) {
+            throw canceled
+        } catch (_: Exception) {
+            // Cached enrichment is optional; MediaStore remains the source of the library.
             emptyList()
         }
         val cacheMap = cacheRows.associateBy { it.sourceUri }
 
+        val coroutine = currentCoroutineContext()
         val tracks = raw.map { row ->
+            coroutine.ensureActive()
             val cached = cacheMap[row.uri.toString()]
             if (cached != null) {
                 // Build Track from cached metadata without opening the file
@@ -104,7 +123,7 @@ object MediaStoreScanner {
         val isInternal: Boolean,
     )
 
-    private suspend fun collectRawRows(context: Context): List<RawRow> {
+    private suspend fun collectRawRows(context: Context, requireAllVolumes: Boolean): List<RawRow> {
         val projection = arrayOf(
             MediaStore.Audio.AudioColumns._ID,
             MediaStore.Audio.AudioColumns.DATA,
@@ -131,8 +150,13 @@ object MediaStoreScanner {
                 for (vol in volumes) {
                     baseUris.add(MediaStore.Audio.Media.getContentUri(vol) to false)
                 }
-            } catch (_: Exception) {
-                // Fall back if getExternalVolumeNames is unavailable or fails
+            } catch (failure: Exception) {
+                if (failure is CancellationException || requireAllVolumes) throw failure
+                // A partial enumeration is not itself a complete set of known volumes.
+                baseUris.clear()
+            }
+            if (baseUris.isEmpty()) {
+                if (requireAllVolumes) throw IllegalStateException("Audio volumes unavailable")
                 baseUris.add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to false)
             }
             // Always include internal volume as well
@@ -143,16 +167,21 @@ object MediaStoreScanner {
         }
 
         val rows = mutableListOf<RawRow>()
-        val seenUris = mutableSetOf<String>()
+        var externalScanSucceeded = false
+        var volumesRead = 0
+        val coroutine = currentCoroutineContext()
 
         for ((baseUri, isInternal) in baseUris) {
-            val queryUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                MediaStore.setIncludePending(baseUri) else baseUri
+            coroutine.ensureActive()
+            val volumeRows = linkedMapOf<android.net.Uri, RawRow>()
             try {
-                context.contentResolver.query(
+                val queryUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    MediaStore.setIncludePending(baseUri) else baseUri
+                val cursor = context.contentResolver.query(
                     queryUri, projection, selection, null,
                     "${MediaStore.Audio.AudioColumns.TITLE} ASC"
-                )?.use { c ->
+                ) ?: continue
+                cursor.use { c ->
                     val colId       = c.getColumnIndexOrThrow(MediaStore.Audio.AudioColumns._ID)
                     val colData     = c.getColumnIndexOrThrow(MediaStore.Audio.AudioColumns.DATA)
                     val colTitle    = c.getColumnIndexOrThrow(MediaStore.Audio.AudioColumns.TITLE)
@@ -164,10 +193,11 @@ object MediaStoreScanner {
                     val colAdded    = c.getColumnIndexOrThrow(MediaStore.Audio.AudioColumns.DATE_ADDED)
 
                     while (c.moveToNext()) {
+                        coroutine.ensureActive()
                         val id = c.getLong(colId)
                         val rowUri = ContentUris.withAppendedId(baseUri, id)
-                        if (!seenUris.add(rowUri.toString())) continue
-                        rows.add(RawRow(
+                        if (rowUri in volumeRows) continue
+                        volumeRows[rowUri] = RawRow(
                             id          = id,
                             uri         = rowUri,
                             msData      = c.getString(colData)    ?: "",
@@ -179,12 +209,21 @@ object MediaStoreScanner {
                             msDuration  = c.getLong(colDur),
                             msDateAdded = c.getLong(colAdded),
                             isInternal  = isInternal,
-                        ))
+                        )
                     }
                 }
-            } catch (_: Exception) { /* volume unavailable */ }
-            // Stagger queries across volumes to avoid overwhelming the system
-            try { delay(200) } catch (_: InterruptedException) { /* ignore */ }
+                rows.addAll(volumeRows.values)
+                volumesRead++
+                if (!isInternal) externalScanSucceeded = true
+            } catch (canceled: CancellationException) {
+                throw canceled
+            } catch (_: Exception) { /* optional volume unavailable; discard partial rows */ }
+            // Stagger queries across volumes to avoid overwhelming the system.
+            delay(200)
+        }
+        if (!hasAudioPermission(context)) throw SecurityException("Audio permission unavailable")
+        if (!externalScanSucceeded || (requireAllVolumes && volumesRead != baseUris.size)) {
+            throw IllegalStateException("Audio library unavailable")
         }
         return rows
     }

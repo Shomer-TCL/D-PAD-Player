@@ -357,7 +357,9 @@ class PlaybackService : Service() {
             try {
                 // A numeric library ID can be ambiguous across removable storage volumes.
                 val all = catalogScanGate.withLock {
-                    withContext(Dispatchers.IO) { MediaStoreScanner.loadTracks(applicationContext, "title") }
+                    withContext(Dispatchers.IO) {
+                        MediaStoreScanner.loadTracks(applicationContext, "title", requireAllVolumes = true)
+                    }
                 }
                 if (request != catalogPlayRequest || isStoppingService) return@launch
                 val match = all.singleOrNull { it.id == trackId } ?: return@launch

@@ -801,8 +801,18 @@ class PlaybackService : Service() {
             return cachedArtBitmap
         }
         return try {
+            // Notification artwork must not decode a source-sized bitmap on the service thread.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)?.also { decoded ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            val largestSide = maxOf(bounds.outWidth, bounds.outHeight)
+            while ((largestSide - 1) / sample >= 512) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, options)?.also { decoded ->
                     cachedArtUri = key
                     cachedArtBitmap = decoded
                     albumArtCache.put(key, decoded)

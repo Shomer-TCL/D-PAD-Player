@@ -301,10 +301,12 @@ object MediaStoreScanner {
         if (cached.exists()) return Uri.fromFile(cached)
         return try {
             val readable = resolveReadableFile(context, track) ?: return null
-            val audioFile = AudioFileIO.read(readable)
-            val artwork = audioFile.tag?.firstArtwork ?: return null
-            val bytes = artwork.binaryData ?: return null
-            persistEmbeddedArtwork(context, track.id, bytes)
+            readable.use {
+                val audioFile = AudioFileIO.read(it.file)
+                val artwork = audioFile.tag?.firstArtwork ?: return null
+                val bytes = artwork.binaryData ?: return null
+                persistEmbeddedArtwork(context, track.id, bytes)
+            }
         } catch (_: Exception) { null }
     }
 
@@ -315,9 +317,11 @@ object MediaStoreScanner {
      */
     fun enrichTrack(context: Context, track: com.example.dpadplayer.playback.Track): com.example.dpadplayer.playback.Track {
         if (track.filePath.isBlank()) return track
+        var readable: ReadableFile? = null
         try {
-            val readable = resolveReadableFile(context, track) ?: return track
-            val audioFile = AudioFileIO.read(readable)
+            val source = resolveReadableFile(context, track) ?: return track
+            readable = source
+            val audioFile = AudioFileIO.read(source.file)
             val tag = audioFile.tag
 
             var title = track.title
@@ -430,6 +434,8 @@ object MediaStoreScanner {
         } catch (e: Exception) {
             android.util.Log.e("enrichTrack", "enrich failed for ${track.id}", e)
             return track
+        } finally {
+            readable?.close()
         }
     }
 
@@ -438,21 +444,35 @@ object MediaStoreScanner {
      * On scoped storage (Android 10+), direct file path access may be denied.
      * Falls back to copying via ContentResolver to app-private cache.
      */
-    private fun resolveReadableFile(context: Context, track: com.example.dpadplayer.playback.Track): File? {
+    private class ReadableFile(val file: File, private val temporary: Boolean) : java.io.Closeable {
+        override fun close() {
+            if (temporary) runCatching { file.delete() }
+        }
+    }
+
+    private fun resolveReadableFile(context: Context, track: com.example.dpadplayer.playback.Track): ReadableFile? {
         val f = File(track.filePath)
-        if (f.canRead()) return f
-        // Scoped storage: copy via ContentResolver to a temp file in cache dir
+        if (f.canRead()) return ReadableFile(f, temporary = false)
+        // A reader owns its scratch copy until it has finished parsing, even when another reader
+        // is opening the same track at the same time.
+        var scratch: ReadableFile? = null
+        var copied = false
         return try {
-            context.contentResolver.openInputStream(track.uri)?.use { input ->
+            val copy = context.contentResolver.openInputStream(track.uri)?.use { input ->
                 val tmpDir = File(context.cacheDir, "temp_enrich")
                 tmpDir.mkdirs()
-                val tmp = File(tmpDir, "${track.id}.mp3")
-                if (!tmp.exists()) {
-                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
-                }
+                val tmp = ReadableFile(File.createTempFile("track-", ".mp3", tmpDir), temporary = true)
+                scratch = tmp
+                FileOutputStream(tmp.file).use { output -> input.copyTo(output) }
                 tmp
             }
-        } catch (_: Exception) { null }
+            copied = copy != null
+            copy
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (!copied) scratch?.close()
+        }
     }
 
     private fun persistEmbeddedArtwork(context: Context, trackId: Long, bytes: ByteArray, albumId: Long = 0L): Uri? {

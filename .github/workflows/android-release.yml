@@ -17,6 +17,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Resolve Android release version
+        id: release_metadata
+        shell: bash
+        run: |
+          version="$(./scripts/android-release-version.sh)"
+          tag="android-v$version"
+          if [[ "${GITHUB_REF_TYPE:-}" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            printf 'Expected tag %s for version %s, got %s\n' "$tag" "$version" "$GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          printf 'version=%s\ntag=%s\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -51,10 +63,10 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.6
-          name: D-PAD Player 0.9.6
+          tag_name: ${{ steps.release_metadata.outputs.tag }}
+          name: D-PAD Player ${{ steps.release_metadata.outputs.version }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
           body: |
-            The playing song is highlighted in its playlist. Empty playlists now open with Import M3U ready, and Create playlist appears only once.
+            See CHANGELOG.md for changes.
           files: app/build/outputs/apk/release/dpadmp3.apk

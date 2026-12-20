@@ -10,6 +10,8 @@ import android.widget.PopupMenu
 import android.util.Log
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import java.io.File
@@ -64,6 +66,7 @@ class SongsTabFragment : Fragment(), TabWithRecycler {
                 filtered.isEmpty() && !isLoading && !isSearching &&
                 (recycler.hasFocus() || rescanAction.hasFocus() || view.findFocus() == null)
             adapter.updateTracks(filtered)
+            adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
             bindListState(
                 root = view,
                 itemCount = filtered.size,
@@ -88,7 +91,8 @@ class SongsTabFragment : Fragment(), TabWithRecycler {
         viewModel.tracks.observe(viewLifecycleOwner) { refreshTracks() }
         viewModel.searchQuery.observe(viewLifecycleOwner) { refreshTracks() }
         viewModel.isScanning.observe(viewLifecycleOwner) { refreshTracks() }
-        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedIndex(it) }
+        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
+        viewModel.queue.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
     }
 
     private fun showTrackMenu(anchor: View, track: com.example.dpadplayer.playback.Track) {
@@ -107,7 +111,7 @@ class SongsTabFragment : Fragment(), TabWithRecycler {
             if (focusedRescan) return@post
 
             // Otherwise focus the selected track or the first visible child.
-            val preferred = lastFocusedPos.takeIf { it >= 0 } ?: (viewModel.currentIndex.value ?: 0)
+            val preferred = lastFocusedPos.takeIf { it >= 0 } ?: (adapter.indexForSource((activity as? MainActivity)?.currentTrack()?.uri).takeIf { it >= 0 } ?: 0)
             val lm = recycler.layoutManager
             var target: View? = null
             try { target = lm?.findViewByPosition(preferred) } catch (_: Exception) { }
@@ -363,6 +367,7 @@ class PlaylistsTabFragment : Fragment(), TabWithRecycler {
     }
 
     private fun showCreatePlaylistDialog() {
+        val owner = viewLifecycleOwner
         val editText = EditText(requireContext())
         editText.hint = getString(R.string.hint_playlist_name)
         editText.requestFocus()
@@ -372,8 +377,15 @@ class PlaylistsTabFragment : Fragment(), TabWithRecycler {
             .setPositiveButton(R.string.action_create) { _, _ ->
                 val name = editText.text.toString().trim()
                 if (name.isNotEmpty()) {
-                    viewModel.createPlaylist(name)
-                    (activity as? MainActivity)?.showMessage(getString(R.string.msg_playlist_created, name))
+                    if (viewLifecycleOwnerLiveData.value !== owner) return@setPositiveButton
+                    owner.lifecycleScope.launch {
+                        val created = viewModel.createPlaylist(name)
+                        if (viewLifecycleOwnerLiveData.value !== owner) return@launch
+                        (activity as? MainActivity)?.showMessage(
+                            if (created) getString(R.string.msg_playlist_created, name)
+                            else getString(R.string.msg_playlist_change_failed)
+                        )
+                    }
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)

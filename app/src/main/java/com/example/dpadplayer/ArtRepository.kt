@@ -13,7 +13,7 @@ import java.io.File
 import com.example.dpadplayer.playback.Track
 
 data class ArtworkEvent(val albumId: Long, val trackId: Long, val uri: Uri)
-data class MetadataEvent(val trackId: Long, val enriched: Track)
+data class MetadataEvent(val original: Track, val enriched: Track)
 
 object ArtRepository {
     private val _artEvents = MutableSharedFlow<ArtworkEvent>(extraBufferCapacity = 8)

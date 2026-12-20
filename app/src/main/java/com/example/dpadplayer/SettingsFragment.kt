@@ -52,7 +52,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
         // Sort order — reload tracks with new ordering
         findPreference<ListPreference>("sort_order")?.setOnPreferenceChangeListener { _, newValue ->
-            viewModel.loadTracks(newValue as String)
+            viewModel.loadTracks(newValue as String) { count ->
+                if (count == null && isResumed) {
+                    (activity as? MainActivity)?.showMessage(getString(R.string.scan_failed))
+                }
+            }
             true
         }
 
@@ -83,11 +87,12 @@ class SettingsFragment : PreferenceFragmentCompat() {
         listOf(btnBack, btnRescan).forEach { button ->
             applyPlayerControlFocusBackground(button)
             val focusHandler = materialButtonFocusChangeHandler(button)
+            val okTracker = OkHoldTracker()
             button.setOnFocusChangeListener { focusedView, hasFocus ->
+                if (!hasFocus) okTracker.reset()
                 focusedView.isSelected = hasFocus
                 focusHandler(focusedView, hasFocus)
             }
-            val okTracker = OkHoldTracker()
             button.setOnKeyListener { focusedView, keyCode, event ->
                 if (DpadKeys.isOk(keyCode)) {
                     return@setOnKeyListener okTracker.onOkKey(
@@ -130,8 +135,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
         row.isFocusable = true
         row.isFocusableInTouchMode = false
         applyItemFocusBackground(row)
-        row.setOnFocusChangeListener { focusedView, hasFocus -> focusedView.isSelected = hasFocus }
         val okTracker = OkHoldTracker()
+        row.setOnFocusChangeListener { focusedView, hasFocus ->
+            if (!hasFocus) okTracker.reset()
+            focusedView.isSelected = hasFocus
+        }
         row.setOnKeyListener { focusedView, keyCode, event ->
             if (DpadKeys.isOk(keyCode)) {
                 return@setOnKeyListener okTracker.onOkKey(

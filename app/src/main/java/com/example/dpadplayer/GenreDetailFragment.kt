@@ -57,9 +57,25 @@ class GenreDetailFragment : Fragment() {
 
         var focusRequested = false
         viewModel.genres.observe(viewLifecycleOwner) { genres ->
-            val genre = genres.find { it.id == genreId } ?: return@observe
+            val genre = genres.find { it.id == genreId }
+            if (genre == null) {
+                adapter.updateTracks(emptyList())
+                adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
+                bindListState(
+                    root = view,
+                    itemCount = 0,
+                    isLoading = false,
+                    isSearching = false,
+                    query = "",
+                    emptyTitle = getString(R.string.empty_title_genre_empty),
+                    emptyBody = getString(R.string.empty_body_genre_empty),
+                    emptyIcon = R.drawable.ic_genre
+                )
+                return@observe
+            }
             tvName.text = genre.name
             adapter.updateTracks(genre.songs)
+            adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
             bindListState(
                 root = view,
                 itemCount = genre.songs.size,
@@ -79,6 +95,7 @@ class GenreDetailFragment : Fragment() {
             }
         }
 
-        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedIndex(it) }
+        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
+        viewModel.queue.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
     }
 }

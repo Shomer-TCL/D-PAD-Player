@@ -3,6 +3,7 @@ package com.example.dpadplayer
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
@@ -11,7 +12,9 @@ import com.example.dpadplayer.db.PlaylistEntity
 import com.example.dpadplayer.db.PlaylistSongEntity
 import com.example.dpadplayer.db.PlayStatEntity
 import com.example.dpadplayer.playback.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
@@ -93,52 +96,78 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     // ── Loading ───────────────────────────────────────────────────────────────
 
     private var loadTracksJob: Job? = null
+    private var scanOwner: Any? = null
 
     private val _isScanning = MutableLiveData<Boolean>(false)
     val isScanning: LiveData<Boolean> = _isScanning
 
-    fun loadTracks(sortOrder: String = "title") {
+    fun loadTracks(sortOrder: String = "title", onFinished: (Int?) -> Unit = {}) {
+        val owner = Any()
+        scanOwner = owner
         loadTracksJob?.cancel()
-        loadTracksJob = viewModelScope.launch(Dispatchers.IO) {
-            _isScanning.postValue(true)
-            val result = MediaStoreScanner.loadTracks(getApplication(), sortOrder)
-            val lib    = MusicLibrary.build(result)
-            // Merge album cache entries to preserve persisted metadata across restarts
-            val merged = try {
-                val db = com.example.dpadplayer.db.AppDatabase.getInstance(getApplication())
-                val caches = db.albumCacheDao().getAll()
-                if (caches.isNotEmpty()) {
-                    val cacheByAlbumId = caches.associateBy { it.albumId }
-                    val albums = lib.albums.map { album ->
-                        val anyId = album.songs.firstOrNull()?.albumId ?: 0L
-                        val c = cacheByAlbumId[anyId]
-                        if (c != null && c.artPath.isNotBlank()) {
-                            album.copy(albumArtUri = android.net.Uri.fromFile(java.io.File(c.artPath)))
-                        } else album
-                    }
-                    lib.copy(albums = albums)
-                } else lib
-            } catch (_: Exception) { lib }
-            _tracks.postValue(result)
-            _library.postValue(merged)
-            _albums.postValue(merged.albums)
-            _artists.postValue(merged.artists)
-            _genres.postValue(merged.genres)
-            publishSmartPlaylists(result)
-            _isScanning.postValue(false)
-
-            // Background enrichment: lazily extract real ID3 tags + artwork for all tracks.
-            // Already-enriched tracks (read from cache) are skipped automatically.
-            delay(2000) // let initial display settle on main thread
-            for (track in result) {
-                if (track.albumArtUri != track.mediaStoreAlbumArtUri) {
-                    continue
+        loadTracksJob = viewModelScope.launch {
+            _isScanning.value = true
+            val resultAndLibrary = try {
+                withContext(Dispatchers.IO) {
+                    val result = MediaStoreScanner.loadTracks(getApplication(), sortOrder)
+                    result to libraryWithCachedArtwork(MusicLibrary.build(result))
                 }
-                MediaStoreScanner.enrichTrack(getApplication(), track)
-                delay(150)
+            } catch (canceled: CancellationException) {
+                throw canceled
+            } catch (_: Exception) {
+                null
+            }
+            if (scanOwner !== owner) return@launch
+            if (resultAndLibrary == null || !MediaStoreScanner.hasAudioPermission(getApplication())) {
+                _isScanning.value = false
+                if (scanOwner === owner) onFinished(null)
+                return@launch
+            }
+
+            val (result, merged) = resultAndLibrary
+            _tracks.value = result
+            _library.value = merged
+            _albums.value = merged.albums
+            _artists.value = merged.artists
+            _genres.value = merged.genres
+            publishSmartPlaylists(result)
+            _isScanning.value = false
+            if (scanOwner !== owner) return@launch
+            onFinished(result.size)
+
+            withContext(Dispatchers.IO) {
+                delay(2000) // Let initial display settle before optional enrichment.
+                for (track in result) {
+                    if (!MediaStoreScanner.hasAudioPermission(getApplication())) break
+                    if (track.albumArtUri != track.mediaStoreAlbumArtUri) continue
+                    MediaStoreScanner.enrichTrack(getApplication(), track)
+                    delay(150)
+                }
             }
         }
     }
+
+    // Merge optional album cache entries off-main; cancellation is not a cache miss.
+    private suspend fun libraryWithCachedArtwork(lib: MusicLibrary.Library): MusicLibrary.Library =
+        try {
+            val db = com.example.dpadplayer.db.AppDatabase.getInstance(getApplication())
+            val caches = db.albumCacheDao().getAll()
+            if (caches.isNotEmpty()) {
+                val cacheByAlbumId = caches.associateBy { it.albumId }
+                val albums = lib.albums.map { album ->
+                    val anyId = album.songs.firstOrNull()?.albumId ?: 0L
+                    val c = cacheByAlbumId[anyId]
+                    if (c != null && c.artPath.isNotBlank()) {
+                        album.copy(albumArtUri = android.net.Uri.fromFile(java.io.File(c.artPath)))
+                    } else album
+                }
+                lib.copy(albums = albums)
+            } else lib
+        } catch (canceled: CancellationException) {
+            throw canceled
+        } catch (_: Exception) {
+            lib
+        }
 
     override fun onCleared() {
         super.onCleared()
@@ -173,8 +202,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (changed) {
                     val newLib = currentLib.copy(albums = newAlbums)
-                    _library.postValue(newLib)
-                    _albums.postValue(newAlbums)
+                    _library.value = newLib
+                    _albums.value = newAlbums
                 }
             }
         }
@@ -188,36 +217,36 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
         // Separate collector for metadata events so both flows are observed concurrently
         viewModelScope.launch(Dispatchers.Main) {
-            val pending = LinkedHashMap<Long, Track>()
+            val pending = java.util.IdentityHashMap<Track, Track>()
             var flushJob: Job? = null
 
             fun flushPending() {
                 val currentTracks = _tracks.value ?: return
                 if (pending.isEmpty()) return
-                val updates = pending.values.toList()
-                pending.clear()
-                val updateMap = updates.associateBy { it.id }
                 var changed = false
                 val updated = currentTracks.map { old ->
-                    val replacement = updateMap[old.id] ?: return@map old
+                    // A MediaStore numeric ID is only unique on its own volume.
+                    // Even the same URI from a fresh scan is a different snapshot.
+                    val replacement = pending[old] ?: return@map old
                     if (replacement != old) {
                         changed = true
                         replacement
                     } else old
                 }
+                pending.clear()
                 if (changed) {
                     val lib = MusicLibrary.build(updated)
-                    _tracks.postValue(updated)
-                    _library.postValue(lib)
-                    _albums.postValue(lib.albums)
-                    _artists.postValue(lib.artists)
-                    _genres.postValue(lib.genres)
+                    _tracks.value = updated
+                    _library.value = lib
+                    _albums.value = lib.albums
+                    _artists.value = lib.artists
+                    _genres.value = lib.genres
                     publishSmartPlaylists(updated)
                 }
             }
 
             ArtRepository.metaEvents.collect { ev ->
-                pending[ev.trackId] = ev.enriched
+                pending[ev.original] = ev.enriched
                 if (flushJob == null || flushJob?.isCompleted == true) {
                     flushJob = launch(Dispatchers.Main) {
                         delay(300)
@@ -260,81 +289,74 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Playlist operations ───────────────────────────────────────────────────
 
-    fun createPlaylist(name: String, tracks: List<Track> = emptyList()) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val id = db.playlistDao().insertPlaylist(PlaylistEntity(name = name))
-            if (tracks.isNotEmpty()) {
-                db.playlistDao().insertSongs(tracks.mapIndexed { i, t ->
-                    PlaylistSongEntity(playlistId = id, trackId = t.id, position = i)
-                })
+    suspend fun createPlaylist(name: String, tracks: List<Track> = emptyList()): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                db.playlistDao().createWithTracks(name, tracks.map { it.id })
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
             }
         }
-    }
 
-    fun renamePlaylist(playlistId: Long, newName: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().renamePlaylist(playlistId, newName)
-        }
-    }
+    suspend fun renamePlaylist(playlistId: Long, newName: String): Boolean =
+        withContext(Dispatchers.IO) { db.playlistDao().renamePlaylist(playlistId, newName) == 1 }
 
-    fun deletePlaylist(playlist: PlaylistEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().deletePlaylist(playlist)
-        }
-    }
+    suspend fun deletePlaylist(playlistId: Long): Boolean =
+        withContext(Dispatchers.IO) { db.playlistDao().deletePlaylist(playlistId) == 1 }
 
-    fun deletePlaylist(playlistId: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val playlist = db.playlistDao().getPlaylist(playlistId) ?: return@launch
-            db.playlistDao().deletePlaylist(playlist)
-        }
-    }
-
-    fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val existing = db.playlistDao().getSongsForPlaylistOnce(playlistId)
-            val startPos = existing.size
-            db.playlistDao().insertSongs(newTracks.mapIndexed { i, t ->
-                PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = startPos + i)
-            })
-        }
-    }
-
-    fun rewritePlaylist(playlistId: Long, newTracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().clearPlaylist(playlistId)
-            db.playlistDao().insertSongs(newTracks.mapIndexed { i, t ->
-                PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = i)
-            })
-        }
-    }
-
-    fun removeSongFromPlaylist(playlistId: Long, trackId: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            db.playlistDao().removeSongFromPlaylist(playlistId, trackId)
-            // Re-compact positions
-            val remaining = db.playlistDao().getSongsForPlaylistOnce(playlistId)
-            db.playlistDao().clearPlaylist(playlistId)
-            db.playlistDao().insertSongs(remaining.mapIndexed { i, s ->
-                s.copy(rowId = 0, position = i)
-            })
-        }
-    }
-
-    /** Resolve a playlist's track IDs into Track objects (in order). */
-    suspend fun resolvePlaylistTracks(playlistId: Long): List<Track> {
-        val rows = db.playlistDao().getSongsForPlaylistOnce(playlistId)
-        val trackMap = (_tracks.value ?: emptyList()).associateBy { it.id }
-        return rows.mapNotNull { trackMap[it.trackId] }
-    }
-
-    fun observePlaylistTracks(playlistId: Long): LiveData<List<Track>> {
-        return db.playlistDao().getSongsForPlaylist(playlistId)
-            .map { rows ->
-                val trackMap = (_tracks.value ?: emptyList()).associateBy { it.id }
-                rows.mapNotNull { row -> trackMap[row.trackId] }
+    suspend fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                db.playlistDao().appendTracks(playlistId, newTracks.map { it.id })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
             }
-            .asLiveData()
+        }
+
+    suspend fun playlistRowVersion(playlistId: Long): List<Long> =
+        db.playlistDao().getSongsForPlaylistOnce(playlistId).map { it.rowId }
+
+    suspend fun rewritePlaylist(playlistId: Long, expectedRows: List<Long>, newTracks: List<Track>): Boolean {
+        if (newTracks.isEmpty()) return false
+        return db.playlistDao().replaceSongs(playlistId, expectedRows, newTracks.mapIndexed { i, t ->
+            PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = i)
+        })
+    }
+
+    data class PlaylistSlot(val rowId: Long, val track: Track)
+
+    suspend fun removePlaylistSlot(playlistId: Long, slot: PlaylistSlot): Boolean =
+        db.playlistDao().removePlaylistSlot(playlistId, slot.rowId, slot.track.id) == 1
+
+    /** Resolve only unambiguous media IDs; don't substitute another volume's track. */
+    private fun resolvePlaylistSlots(rows: List<PlaylistSongEntity>): List<PlaylistSlot> {
+        val trackMap = _tracks.value.orEmpty().groupBy { it.id }
+        return rows.mapNotNull { row ->
+            trackMap[row.trackId]?.singleOrNull()?.let { PlaylistSlot(row.rowId, it) }
+        }
+    }
+
+    suspend fun resolvePlaylistSlots(playlistId: Long): List<PlaylistSlot> =
+        resolvePlaylistSlots(db.playlistDao().getSongsForPlaylistOnce(playlistId))
+
+    suspend fun resolveTracksForExport(playlistId: Long): List<Track>? {
+        val rows = db.playlistDao().rowsForExport(playlistId) ?: return null
+        val trackMap = (_tracks.value ?: emptyList()).groupBy { it.id }
+        return rows.map { row -> trackMap[row.trackId]?.singleOrNull() ?: return null }
+    }
+
+    fun observePlaylistSlots(playlistId: Long): LiveData<List<PlaylistSlot>> {
+        val rows = db.playlistDao().getSongsForPlaylist(playlistId).asLiveData()
+        return MediatorLiveData<List<PlaylistSlot>>().apply {
+            fun publish() { value = resolvePlaylistSlots(rows.value.orEmpty()) }
+            addSource(rows) { publish() }
+            addSource(_tracks) { publish() }
+        }
     }
 
     // ── Setters (called by MainActivity from service callbacks) ───────────────

@@ -22,8 +22,8 @@ android {
         minSdk 21
         targetSdk 34
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        versionCode 16
-        versionName "0.9.7"
+        versionCode 17
+        versionName "0.9.8"
     }
 
     compileOptions {
@@ -38,6 +38,10 @@ android {
     // ensure Room can export schemas for migration testing
     buildFeatures {
         // no other features needed here; placeholder to keep Gradle happy if extended
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
     }
 
     lint {

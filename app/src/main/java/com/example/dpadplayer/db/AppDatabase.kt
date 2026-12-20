@@ -68,27 +68,63 @@ interface PlaylistDao {
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
     @Query("UPDATE playlists SET name = :name WHERE id = :id")
-    suspend fun renamePlaylist(id: Long, name: String)
+    suspend fun renamePlaylist(id: Long, name: String): Int
 
-    @Delete
-    suspend fun deletePlaylist(playlist: PlaylistEntity)
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long): Int
 
     // ── Songs ─────────────────────────────────────────────────────────────────
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, rowId ASC")
     fun getSongsForPlaylist(playlistId: Long): Flow<List<PlaylistSongEntity>>
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, rowId ASC")
     suspend fun getSongsForPlaylistOnce(playlistId: Long): List<PlaylistSongEntity>
 
     @Insert
     suspend fun insertSongs(songs: List<PlaylistSongEntity>)
 
+    @Transaction
+    suspend fun createWithTracks(name: String, trackIds: List<Long>) {
+        val id = insertPlaylist(PlaylistEntity(name = name))
+        if (trackIds.isNotEmpty()) {
+            insertSongs(trackIds.mapIndexed { position, trackId ->
+                PlaylistSongEntity(playlistId = id, trackId = trackId, position = position)
+            })
+        }
+    }
+
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId")
     suspend fun clearPlaylist(playlistId: Long)
 
-    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId AND rowId IN (SELECT rowId FROM playlist_songs WHERE playlistId = :playlistId AND trackId = :trackId LIMIT 1)")
-    suspend fun removeSongFromPlaylist(playlistId: Long, trackId: Long)
+    @Transaction
+    suspend fun replaceSongs(playlistId: Long, expectedRows: List<Long>, songs: List<PlaylistSongEntity>): Boolean {
+        if (getPlaylist(playlistId) == null ||
+            getSongsForPlaylistOnce(playlistId).map { it.rowId } != expectedRows) return false
+        clearPlaylist(playlistId)
+        insertSongs(songs)
+        return true
+    }
+
+    @Transaction
+    suspend fun rowsForExport(playlistId: Long): List<PlaylistSongEntity>? =
+        if (getPlaylist(playlistId) == null) null else getSongsForPlaylistOnce(playlistId)
+
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_songs WHERE playlistId = :playlistId")
+    suspend fun nextSongPosition(playlistId: Long): Int
+
+    @Transaction
+    suspend fun appendTracks(playlistId: Long, trackIds: List<Long>): Boolean {
+        if (trackIds.isEmpty() || getPlaylist(playlistId) == null) return false
+        val start = nextSongPosition(playlistId)
+        insertSongs(trackIds.mapIndexed { index, id ->
+            PlaylistSongEntity(playlistId = playlistId, trackId = id, position = start + index)
+        })
+        return true
+    }
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND rowId = :rowId AND trackId = :trackId")
+    suspend fun removePlaylistSlot(playlistId: Long, rowId: Long, trackId: Long): Int
 }
 
 @Dao

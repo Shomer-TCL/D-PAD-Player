@@ -16,7 +16,10 @@ import com.example.dpadplayer.db.PlaylistEntity
 import com.example.dpadplayer.dpad.PageMenuHost
 import com.example.dpadplayer.playback.Track
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.lifecycleScope
 
 /**
@@ -65,10 +68,29 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
             parentFragmentManager.popBackStack()
         }
 
+        var playlistSlots: List<MusicViewModel.PlaylistSlot> = emptyList()
+        val owner = viewLifecycleOwner
+        var playbackRequest = 0L
         val adapter = TrackAdapter(
             items = emptyList(),
-            onTrackClick = { index ->
-                (activity as? MainActivity)?.playPlaylist(playlistId, index)
+            onTrackClick = play@{ index ->
+                val selected = playlistSlots.getOrNull(index) ?: return@play
+                val request = ++playbackRequest
+                owner.lifecycleScope.launch {
+                    val latest = try {
+                        viewModel.resolvePlaylistSlots(playlistId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (request != playbackRequest || viewLifecycleOwnerLiveData.value !== owner || !isResumed) return@launch
+                    val currentIndex = latest.indexOfFirst { slot ->
+                        slot.rowId == selected.rowId && slot.track.uri == selected.track.uri
+                    }
+                    if (currentIndex < 0) toast(getString(R.string.msg_playlist_slot_changed))
+                    else (activity as? MainActivity)?.playTracks(latest.map { it.track }, currentIndex)
+                }
             },
             onMenuClick = { anchor, track, _ ->
                 (activity as? MainActivity)?.showTrackMenu(anchor, track)
@@ -76,17 +98,30 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
         )
         var playlistTracks: List<Track> = emptyList()
         fun updatePlayingTrack() {
-            val currentTrackId = (activity as? MainActivity)?.currentTrack()?.id
+            val currentTrackUri = (activity as? MainActivity)?.currentTrack()?.uri
             adapter.setSelectedIndex(
-                if (currentTrackId == null) -1 else playlistTracks.indexOfFirst { it.id == currentTrackId }
+                if (currentTrackUri == null) -1 else playlistTracks.indexOfFirst { it.uri == currentTrackUri }
             )
         }
-        adapter.menuClickListener = { anchor, track, _ ->
+        adapter.menuClickListener = menu@{ anchor, track, index ->
+            val selected = playlistSlots.getOrNull(index)?.takeIf { it.track.uri == track.uri } ?: return@menu
             val popup = android.widget.PopupMenu(requireContext(), anchor)
-            popup.menu.add(0, 1, 0, "Remove from playlist")
+            popup.menu.add(0, 1, 0, getString(R.string.action_remove_playlist_slot))
             popup.setOnMenuItemClickListener { item ->
-                if (item.itemId == 1) viewModel.removeSongFromPlaylist(playlistId, track.id)
-                true
+                if (item.itemId != 1 || viewLifecycleOwnerLiveData.value !== owner) false
+                else {
+                    owner.lifecycleScope.launch {
+                        val removed = try {
+                            viewModel.removePlaylistSlot(playlistId, selected)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!removed) toast(getString(R.string.msg_playlist_slot_changed))
+                    }
+                    true
+                }
             }
             popup.show()
         }
@@ -104,9 +139,11 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
         viewModel.queue.observe(viewLifecycleOwner) { updatePlayingTrack() }
 
         // Observe playlist songs
-        viewModel.observePlaylistTracks(playlistId).observe(viewLifecycleOwner) { tracks ->
+        viewModel.observePlaylistSlots(playlistId).observe(viewLifecycleOwner) { slots ->
+            playlistSlots = slots
+            val tracks = slots.map { it.track }
             playlistTracks = tracks
-            adapter.updateTracks(tracks)
+            adapter.updateTracks(tracks, slots.map { it.rowId })
             updatePlayingTrack()
             bindListState(
                 root = view,
@@ -172,39 +209,95 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
     }
 
     private fun importM3u(uri: android.net.Uri) {
-        val ctx = context ?: return
-        lifecycleScope.launch {
-            val content = PlaylistIo.readM3uFromUri(ctx, uri)
+        val ctx = context?.applicationContext ?: return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val id = playlistId
+        if (id < 0) return
+        owner.lifecycleScope.launch {
+            // Bind consent to the rows visible at admission, before a slow document read.
+            val expectedRows = try {
+                viewModel.playlistRowVersion(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast(getString(R.string.msg_m3u_import_failed))
+                return@launch
+            }
+            val content = withContext(Dispatchers.IO) { PlaylistIo.readM3uFromUri(ctx, uri) }
             if (content.isNullOrBlank()) {
                 toast(getString(R.string.msg_m3u_read_failed))
                 return@launch
             }
-            val parsed = PlaylistIo.parseM3u(content)
-            val allTracks = viewModel.tracks.value ?: emptyList()
-            val resolved = PlaylistIo.resolveEntriesToTracks(parsed.entries, allTracks)
+            val allTracks = viewModel.tracks.value.orEmpty()
+            val (resolved, skipped) = withContext(Dispatchers.Default) {
+                val parsed = PlaylistIo.parseM3u(content)
+                val matches = PlaylistIo.resolveEntriesToTracks(parsed.entries, allTracks)
+                matches to (parsed.entries.size - matches.size)
+            }
             if (resolved.isEmpty()) {
                 toast(getString(R.string.msg_m3u_no_matches))
                 return@launch
             }
-            viewModel.rewritePlaylist(playlistId, resolved)
-            toast(resources.getQuantityString(R.plurals.msg_m3u_imported, resolved.size, resolved.size))
+            if (viewLifecycleOwnerLiveData.value !== owner ||
+                !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+            val rowsUnchanged = try {
+                viewModel.playlistRowVersion(id) == expectedRows
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (viewLifecycleOwnerLiveData.value !== owner ||
+                !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+            if (!rowsUnchanged) {
+                toast(getString(R.string.msg_m3u_import_failed))
+                return@launch
+            }
+            AlertDialog.Builder(requireContext())
+                .setTitle(R.string.dialog_m3u_replace_title)
+                .setMessage(getString(R.string.dialog_m3u_replace_body, resolved.size, skipped))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_replace_playlist) { _, _ ->
+                    owner.lifecycleScope.launch {
+                        val ok = try {
+                            viewModel.rewritePlaylist(id, expectedRows, resolved)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (ok) toast(resources.getQuantityString(R.plurals.msg_m3u_imported, resolved.size, resolved.size))
+                        else toast(getString(R.string.msg_m3u_import_failed))
+                    }
+                }.show()
         }
     }
 
     private fun exportM3u(uri: android.net.Uri) {
-        val ctx = context ?: return
-        lifecycleScope.launch {
-            val tracks = viewModel.resolvePlaylistTracks(playlistId)
-            val name = viewModel.playlists.value?.find { it.id == playlistId }?.name
+        val ctx = context?.applicationContext ?: return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val id = playlistId
+        if (id < 0) return
+        owner.lifecycleScope.launch {
+            val name = viewModel.playlists.value?.find { it.id == id }?.name
                 ?: getString(R.string.menu_playlists)
-            val content = PlaylistIo.buildM3uContent(name, tracks)
-            val ok = PlaylistIo.writeM3uToUri(ctx, uri, content)
+            val ok = try {
+                val tracks = viewModel.resolveTracksForExport(id)
+                tracks != null && withContext(Dispatchers.IO) {
+                    PlaylistIo.writeM3uToUri(ctx, uri, PlaylistIo.buildM3uContent(name, tracks))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             toast(getString(if (ok) R.string.msg_m3u_exported else R.string.msg_m3u_export_failed))
         }
     }
 
     private fun showRenameDialog() {
         val editText = EditText(requireContext())
+        val owner = viewLifecycleOwner
         val current = viewModel.playlists.value?.find { it.id == playlistId }?.name ?: ""
         editText.setText(current)
         editText.selectAll()
@@ -217,8 +310,13 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
                 if (newName.isEmpty()) {
                     toast(getString(R.string.msg_playlist_rename_empty))
                 } else if (newName != current) {
-                    viewModel.renamePlaylist(playlistId, newName)
-                    toast(getString(R.string.msg_playlist_renamed, newName))
+                    if (viewLifecycleOwnerLiveData.value !== owner) return@setPositiveButton
+                    owner.lifecycleScope.launch {
+                        val renamed = playlistMutation { viewModel.renamePlaylist(playlistId, newName) }
+                        if (viewLifecycleOwnerLiveData.value !== owner) return@launch
+                        if (renamed) toast(getString(R.string.msg_playlist_renamed, newName))
+                        else toast(getString(R.string.msg_playlist_change_failed))
+                    }
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)
@@ -226,18 +324,34 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
     }
 
     private fun confirmDelete() {
+        val owner = viewLifecycleOwner
         val name = viewModel.playlists.value?.find { it.id == playlistId }?.name ?: ""
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.dialog_delete_playlist_title)
             .setMessage(getString(R.string.dialog_delete_playlist_message, name))
             .setPositiveButton(R.string.dialog_delete) { _, _ ->
-                viewModel.deletePlaylist(playlistId)
-                parentFragmentManager.popBackStack()
-                toast(getString(R.string.msg_playlist_deleted, name))
+                if (viewLifecycleOwnerLiveData.value !== owner) return@setPositiveButton
+                owner.lifecycleScope.launch {
+                    val deleted = playlistMutation { viewModel.deletePlaylist(playlistId) }
+                    if (viewLifecycleOwnerLiveData.value !== owner) return@launch
+                    if (deleted) {
+                        if (isResumed) parentFragmentManager.popBackStack()
+                        toast(getString(R.string.msg_playlist_deleted, name))
+                    } else toast(getString(R.string.msg_playlist_change_failed))
+                }
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
+
+    private suspend fun playlistMutation(run: suspend () -> Boolean): Boolean =
+        try {
+            run()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
 
     private fun toast(message: CharSequence) {
         (activity as? MainActivity)?.showMessage(message)

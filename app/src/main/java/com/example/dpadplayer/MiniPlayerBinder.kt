@@ -71,6 +71,11 @@ class MiniPlayerBinder(
         // (this listener replaces the one set by setupDpadItem above).
         listOf(openPlayer, btnPlay, btnNext).forEach { control ->
             val okTracker = OkHoldTracker()
+            val priorFocusListener = control.onFocusChangeListener
+            control.setOnFocusChangeListener { focusedView, hasFocus ->
+                if (!hasFocus) okTracker.reset()
+                priorFocusListener?.onFocusChange(focusedView, hasFocus)
+            }
             control.setOnKeyListener { v, keyCode, event ->
                 if (DpadKeys.isOk(keyCode)) {
                     return@setOnKeyListener okTracker.onOkKey(event, onClick = { v.performClick() }, onHold = null)

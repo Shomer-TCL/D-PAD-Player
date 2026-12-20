@@ -45,8 +45,8 @@ class FolderDetailFragment : Fragment() {
             items = emptyList(),
             onTrackClick = { index ->
                 val tracks = tracksForFolder(folderPath)
-                if (tracks.isNotEmpty()) {
-                    (activity as? MainActivity)?.playTracks(tracks, index.coerceIn(0, tracks.size - 1))
+                if (index in tracks.indices) {
+                    (activity as? MainActivity)?.playTracks(tracks, index)
                 }
             },
             onMenuClick = { anchor, track, _ ->
@@ -60,6 +60,7 @@ class FolderDetailFragment : Fragment() {
         viewModel.tracks.observe(viewLifecycleOwner) {
             val folderTracks = tracksForFolder(folderPath)
             adapter.updateTracks(folderTracks)
+            adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
             bindListState(
                 root = view,
                 itemCount = folderTracks.size,
@@ -79,7 +80,8 @@ class FolderDetailFragment : Fragment() {
             }
         }
 
-        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedIndex(it) }
+        viewModel.currentIndex.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
+        viewModel.queue.observe(viewLifecycleOwner) { adapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
     }
 
     private fun tracksForFolder(folderPath: String): List<com.example.dpadplayer.playback.Track> {

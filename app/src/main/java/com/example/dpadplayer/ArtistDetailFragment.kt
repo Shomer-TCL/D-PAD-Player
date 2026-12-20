@@ -115,7 +115,21 @@ class ArtistDetailFragment : Fragment() {
 
         var focusRequested = false
         viewModel.artists.observe(viewLifecycleOwner) { artists ->
-            val artist = artists.find { it.id == artistId } ?: return@observe
+            val artist = artists.find { it.id == artistId }
+            if (artist == null) {
+                albumAdapter.update(emptyList())
+                songAdapter.updateTracks(emptyList())
+                songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
+                view.findViewById<View>(R.id.artist_scroll).visibility = View.GONE
+                val stateRoot = view.findViewById<View>(R.id.state_container)
+                stateRoot.visibility = View.VISIBLE
+                StateViewBinder(stateRoot).showEmpty(
+                    titleText = getString(R.string.empty_title_artist_empty),
+                    bodyText = getString(R.string.empty_body_artist_empty),
+                    iconRes = R.drawable.ic_person
+                )
+                return@observe
+            }
             tvName.text = artist.name
 
             albumAdapter.update(artist.albums)
@@ -123,6 +137,7 @@ class ArtistDetailFragment : Fragment() {
             recyclerAlbums.visibility  = if (artist.albums.isEmpty()) View.GONE else View.VISIBLE
 
             songAdapter.updateTracks(artist.songs)
+            songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri)
             tvSectionSongs.visibility = if (artist.songs.isEmpty()) View.GONE else View.VISIBLE
             recyclerSongs.visibility  = if (artist.songs.isEmpty()) View.GONE else View.VISIBLE
 
@@ -151,6 +166,7 @@ class ArtistDetailFragment : Fragment() {
             }
         }
 
-        viewModel.currentIndex.observe(viewLifecycleOwner) { songAdapter.setSelectedIndex(it) }
+        viewModel.currentIndex.observe(viewLifecycleOwner) { songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
+        viewModel.queue.observe(viewLifecycleOwner) { songAdapter.setSelectedSource((activity as? MainActivity)?.currentTrack()?.uri) }
     }
 }

@@ -23,25 +23,48 @@ class TrackAdapter(
 ) : RecyclerView.Adapter<TrackAdapter.VH>() {
 
     private var selectedIndex = -1
+    private var itemKeys: List<Any> = items.map { it.uri }
 
     /** Called from outside to bind a popup-menu handler. */
     var menuClickListener: ((anchor: View, track: Track, index: Int) -> Unit)? = onMenuClick
 
-    fun updateTracks(newItems: List<Track>) {
+    fun updateTracks(newItems: List<Track>, stableKeys: List<Any> = newItems.map { it.uri }) {
+        require(stableKeys.size == newItems.size)
         if (isQueue) {
+            // An accepted drag already delivered notifyItemMoved for this exact snapshot.
+            if (items.size == newItems.size && itemKeys == stableKeys &&
+                items.indices.all { items[it] === newItems[it] }
+            ) return
             items = newItems.toList()
+            itemKeys = stableKeys.toList()
             notifyDataSetChanged()
             return
         }
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = items.size
             override fun getNewListSize() = newItems.size
-            override fun areItemsTheSame(o: Int, n: Int) = items[o].id == newItems[n].id
+            override fun areItemsTheSame(o: Int, n: Int) = itemKeys[o] == stableKeys[n]
             override fun areContentsTheSame(o: Int, n: Int) = items[o] == newItems[n]
         })
         items = newItems
+        itemKeys = stableKeys.toList()
         diff.dispatchUpdatesTo(this)
     }
+
+    /** Map the active source to this adapter, never to a position in a different queue. */
+    fun indexForSource(uri: android.net.Uri?): Int {
+        if (uri == null) return -1
+        var found = -1
+        items.forEachIndexed { index, item ->
+            if (item.uri == uri) {
+                if (found != -1) return -1
+                found = index
+            }
+        }
+        return found
+    }
+
+    fun setSelectedSource(uri: android.net.Uri?) = setSelectedIndex(indexForSource(uri))
 
     fun setSelectedIndex(index: Int) {
         val old = selectedIndex
@@ -59,6 +82,7 @@ class TrackAdapter(
         val moved = mutable.removeAt(from)
         mutable.add(to, moved)
         items = mutable
+        itemKeys = itemKeys.toMutableList().apply { add(to, removeAt(from)) }
         notifyItemMoved(from, to)
         return true
     }
@@ -71,13 +95,20 @@ class TrackAdapter(
         val indicator: View    = view.findViewById(R.id.playing_indicator)
 
         private val clickable: View = view.findViewById(R.id.clickable_item)
+        var boundKey: Any? = null
+
+        private fun livePosition(): Int {
+            val position = bindingAdapterPosition
+            return if (boundKey != null && itemKeys.getOrNull(position) == boundKey) position
+                else RecyclerView.NO_POSITION
+        }
 
         init {
             // Use anrimian-style clickable overlay: background/ripple + focus are applied to clickable_item
             applyItemFocusBackground(clickable)
             clickable.setOnClickListener {
                 try {
-                    val pos = bindingAdapterPosition
+                    val pos = livePosition()
                     if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
                     onTrackClick(pos)
                 } catch (e: Exception) {
@@ -87,7 +118,7 @@ class TrackAdapter(
             }
             clickable.setOnLongClickListener {
                 try {
-                    val pos = bindingAdapterPosition
+                    val pos = livePosition()
                     if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener false
                     // No custom long-click: a touch long press opens the row's menu,
                     // except in the queue, where long press starts drag-to-reorder.
@@ -100,7 +131,7 @@ class TrackAdapter(
             // Holding OK opens the same menu as the row's ⋮ button.
             clickable.setupDpadItem(onHold = { menuBtn.performClick() }) {
                 try {
-                    val pos = bindingAdapterPosition
+                    val pos = livePosition()
                     if (pos == RecyclerView.NO_POSITION) return@setupDpadItem
                     onTrackClick(pos)
                 } catch (e: Exception) {
@@ -109,7 +140,7 @@ class TrackAdapter(
             }
             menuBtn.setOnClickListener { v ->
                 try {
-                    val pos = bindingAdapterPosition
+                    val pos = livePosition()
                     if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
                     val track = items[pos]
                     val listener = menuClickListener
@@ -139,6 +170,7 @@ class TrackAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val track = items[position]
+        holder.boundKey = itemKeys[position]
         holder.title.text  = track.title
         // Show "Artist · 3:45" in secondary line
         holder.artist.text = holder.itemView.context.getString(

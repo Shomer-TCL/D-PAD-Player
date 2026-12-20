@@ -31,6 +31,7 @@ import com.example.dpadplayer.R
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.collection.LruCache
 
 class PlaybackService : Service() {
@@ -98,6 +101,12 @@ class PlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
+    private var focusAvailable = false
+    private var unrecordedPlay: Track? = null
+    private val catalogScanGate = Mutex()
+    private var catalogPlayRequest = 0L
+    private var catalogPlayJob: Job? = null
     private var isStoppingService = false
     private var pausedForTransientFocusLoss = false
     private var wasDucked = false
@@ -119,6 +128,9 @@ class PlaybackService : Service() {
     // Shuffled play order (indices into tracks)
     private val shuffleOrder = mutableListOf<Int>()
     private var shufflePos   = 0  // position within shuffleOrder
+
+    // One activity owns the current UI callbacks; old teardown must not clear a replacement.
+    internal var uiCallbackOwner: Any? = null
 
     // Callbacks for bound UI
     var onTrackChanged: ((Int) -> Unit)? = null
@@ -177,6 +189,11 @@ class PlaybackService : Service() {
                 android.util.Log.d("PlaybackSvc", "onIsPlayingChanged isPlaying=$isPlaying")
                 updatePlaybackState()
                 if (isPlaying) {
+                    val started = unrecordedPlay
+                    if (started != null && player.currentMediaItem?.mediaId == started.uri.toString()) {
+                        unrecordedPlay = null
+                        recordPlayStat(started.id)
+                    }
                     tryStartForeground()
                     startPositionPolling()
                 } else {
@@ -184,12 +201,12 @@ class PlaybackService : Service() {
                     // around (to show the notification and allow resume) or shut
                     // down entirely to avoid wasted background work and battery.
                     stopPositionPolling()
-                    if (shouldStopServiceWhenIdle()) {
+                    if (!isTransitioning && !player.playWhenReady && catalogPlayJob == null && shouldStopServiceWhenIdle()) {
                         // Remove the notification and stop the service so it no longer
                         // appears in the status bar and doesn't keep the process alive.
                         requestServiceStop(removeNotification = true)
                     } else {
-                        if (!keepServiceWhenPaused()) {
+                        if (!isTransitioning && !player.playWhenReady && catalogPlayJob == null && !keepServiceWhenPaused()) {
                             requestServiceStop(removeNotification = true)
                             return
                         }
@@ -201,7 +218,7 @@ class PlaybackService : Service() {
                 onPlaybackStateChanged?.invoke(isPlaying)
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) next()
+                if (state == Player.STATE_ENDED && catalogPlayJob == null) next()
             }
         })
 
@@ -269,6 +286,7 @@ class PlaybackService : Service() {
         albumArtCache.evictAll()
         cancelSleepTimer()
         // Cancel background work
+        cancelCatalogPlay()
         serviceScope.cancel()
         abandonAudioFocus()
         mediaSession.isActive = false
@@ -281,11 +299,17 @@ class PlaybackService : Service() {
     // ─── Playback control ─────────────────────────────────────────────────────
 
     fun prepareAndPlay(index: Int) {
-        if (index < 0 || index >= tracks.size) { isTransitioning = false; return }
+        if (index < 0 || index >= tracks.size || isStoppingService) { isTransitioning = false; return }
+        cancelCatalogPlay()
         isTransitioning = true
         currentIndex = index
+        if (shuffleOn) alignShuffleCursor()
+        pausedForTransientFocusLoss = false
+        player.playWhenReady = false
+        val selected = tracks[index]
+        unrecordedPlay = selected
         player.clearMediaItems()
-        player.setMediaItem(MediaItem.fromUri(tracks[index].uri))
+        player.setMediaItem(MediaItem.Builder().setMediaId(selected.uri.toString()).setUri(selected.uri).build())
         player.prepare()
 
         // Request audio focus before playing
@@ -306,113 +330,158 @@ class PlaybackService : Service() {
             }
             // If enrichment provided new album art or updated metadata, apply it
             ensureActive()
-            if (index in tracks.indices) {
-                val old = tracks[index]
-                if (enriched != old) {
-                    tracks[index] = enriched
-                    // Notify listeners on main thread (we are already on Main)
-                    onTrackChanged?.invoke(index)
-                    if (player.isPlaying && index == currentIndex) updateMetadata(index)
+            if (replaceOwnedQueueEntries(tracks, t, enriched)) {
+                val active = currentIndex
+                if (tracks.getOrNull(active) === enriched) {
+                    onTrackChanged?.invoke(active)
+                    if (player.isPlaying) updateMetadata(active)
                 }
+                notifyQueueChanged()
             }
         }
 
         updateMetadata(index)
         updatePlaybackState()
         onTrackChanged?.invoke(index)
-        recordPlayStat(tracks[index].id)
         isTransitioning = false
     }
 
+    private fun cancelCatalogPlay() {
+        catalogPlayRequest++
+        catalogPlayJob?.cancel()
+        catalogPlayJob = null
+    }
+
     private fun playTrackById(trackId: Long) {
-        val existingIndex = tracks.indexOfFirst { it.id == trackId }
-        if (existingIndex >= 0) {
-            prepareAndPlay(existingIndex)
-            return
-        }
-        serviceScope.launch {
-            val loaded = withContext(Dispatchers.IO) { MediaStoreScanner.loadTracks(applicationContext, "title") }
-            val idx = loaded.indexOfFirst { it.id == trackId }
-            if (idx < 0) return@launch
-            tracks.clear()
-            tracks.addAll(loaded)
-            prepareAndPlay(idx)
-            notifyQueueChanged()
-            restartBatchEnrichment()
+        if (trackId <= 0L || isStoppingService) return
+        cancelCatalogPlay()
+        val request = catalogPlayRequest
+        catalogPlayJob = serviceScope.launch {
+            try {
+                // A numeric library ID can be ambiguous across removable storage volumes.
+                val all = catalogScanGate.withLock {
+                    withContext(Dispatchers.IO) {
+                        MediaStoreScanner.loadTracks(applicationContext, "title", requireAllVolumes = true)
+                    }
+                }
+                if (request != catalogPlayRequest || isStoppingService) return@launch
+                val match = all.singleOrNull { it.id == trackId } ?: return@launch
+                val existingIndex = tracks.indexOfFirst { it.uri == match.uri }
+                // Clear ownership before the common player action cancels older catalog work.
+                catalogPlayJob = null
+                if (existingIndex >= 0) prepareAndPlay(existingIndex)
+                else playTracks(all, all.indexOf(match))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                // Unavailable provider/catalog: leave the user's live playback and queue untouched.
+            } finally {
+                if (request == catalogPlayRequest) catalogPlayJob = null
+            }
         }
     }
 
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focus ->
+    private fun handleAudioFocusChange(focus: Int) {
         when (focus) {
             AudioManager.AUDIOFOCUS_LOSS -> {
+                focusAvailable = false
                 pausedForTransientFocusLoss = false
-                if (player.isPlaying) {
-                    pausePlayback(releaseAudioFocus = false)
-                }
+                if (player.playWhenReady) pausePlayback(releaseAudioFocus = false)
                 abandonAudioFocus()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (player.isPlaying) {
+                focusAvailable = false
+                if (player.playWhenReady) {
                     pausedForTransientFocusLoss = true
                     pausePlayback(releaseAudioFocus = false)
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 if (pauseWhenDucked()) {
-                    if (player.isPlaying) {
+                    focusAvailable = false
+                    if (player.playWhenReady) {
                         pausedForTransientFocusLoss = true
                         pausePlayback(releaseAudioFocus = false)
                     }
-                } else if (player.isPlaying) {
+                } else if (player.playWhenReady) {
                     player.volume = DUCK_VOLUME
                     wasDucked = true
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                focusAvailable = true
                 if (wasDucked) {
                     player.volume = NORMAL_VOLUME
                     wasDucked = false
                 }
-                if (pausedForTransientFocusLoss && !player.isPlaying) {
-                    pausedForTransientFocusLoss = false
-                    player.play()
-                }
+                val resume = pausedForTransientFocusLoss
+                pausedForTransientFocusLoss = false
+                if (resume && !isStoppingService && player.currentMediaItem != null) player.play()
             }
         }
     }
 
     private fun requestAudioFocus(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build())
-                .setWillPauseWhenDucked(pauseWhenDucked())
-                .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                .build()
-            audioManager.requestAudioFocus(audioFocusRequest!!) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(audioFocusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) ==
-                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (isStoppingService) return false
+        if (focusListener != null) return focusAvailable
+        lateinit var listener: AudioManager.OnAudioFocusChangeListener
+        listener = AudioManager.OnAudioFocusChangeListener { focus ->
+            mainHandler.post {
+                if (focusListener === listener && !isStoppingService) handleAudioFocusChange(focus)
+            }
         }
+        focusListener = listener
+        val granted = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                    .setWillPauseWhenDucked(pauseWhenDucked())
+                    .setOnAudioFocusChangeListener(listener, mainHandler)
+                    .build()
+                audioFocusRequest = request
+                audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) ==
+                        AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (granted) focusAvailable = true
+        else abandonAudioFocus()
+        return granted
     }
 
     private fun requestAudioFocusAndPlay() {
-        if (requestAudioFocus()) {
-            if (tracks.isEmpty()) return
-            if (!player.isCurrentMediaItemSeekable && player.playbackState == Player.STATE_IDLE) {
-                prepareAndPlay(currentIndex)
-            } else {
-                player.play()
-            }
+        cancelCatalogPlay()
+        if (currentIndex !in tracks.indices || isStoppingService) return
+        if (player.currentMediaItem == null || player.playbackState == Player.STATE_IDLE) {
+            prepareAndPlay(currentIndex)
+        } else if (requestAudioFocus()) {
+            pausedForTransientFocusLoss = false
+            player.play()
+        }
+    }
+
+    fun togglePlayback() {
+        if (isStoppingService) return
+        // isPlaying is false while buffering or temporarily paused by audio focus.
+        // A local toggle must still be able to cancel that pending playback.
+        if (player.playWhenReady || pausedForTransientFocusLoss || catalogPlayJob != null) {
+            pausePlayback()
+        } else {
+            requestAudioFocusAndPlay()
         }
     }
 
     private fun pausePlayback(releaseAudioFocus: Boolean = true) {
         player.pause()
         if (releaseAudioFocus) {
+            cancelCatalogPlay()
             pausedForTransientFocusLoss = false
             abandonAudioFocus()
         }
@@ -424,15 +493,25 @@ class PlaybackService : Service() {
     }
 
     private fun abandonAudioFocus() {
+        val listener = focusListener
+        val request = audioFocusRequest
+        focusListener = null
+        audioFocusRequest = null
+        focusAvailable = false
+        pausedForTransientFocusLoss = false
         if (wasDucked) {
             player.volume = NORMAL_VOLUME
             wasDucked = false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(audioFocusChangeListener)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (request != null) audioManager.abandonAudioFocusRequest(request)
+            } else if (listener != null) {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(listener)
+            }
+        } catch (_: RuntimeException) {
+            // Local ownership is already invalidated; late callbacks cannot resume playback.
         }
     }
 
@@ -441,6 +520,7 @@ class PlaybackService : Service() {
     }
 
     fun playTracks(newTracks: List<Track>, startIndex: Int) {
+        if (startIndex !in newTracks.indices || isStoppingService) return
         tracks.clear()
         tracks.addAll(newTracks)
         if (shuffleOn) buildShuffleOrder()
@@ -457,27 +537,37 @@ class PlaybackService : Service() {
     private var batchEnrichmentJob: Job? = null
 
     fun next() {
+        cancelCatalogPlay()
         if (isTransitioning) return
         isTransitioning = true
         if (tracks.isEmpty()) { isTransitioning = false; return }
         when {
             repeatMode == REPEAT_ONE -> {
+                player.pause()
                 player.seekTo(0)
-                player.play()
+                requestAudioFocusAndPlay()
                 isTransitioning = false
                 return
             }
             shuffleOn -> {
+                alignShuffleCursor()
                 shufflePos = (shufflePos + 1) % shuffleOrder.size
                 prepareAndPlay(shuffleOrder[shufflePos])
             }
             repeatMode == REPEAT_ALL -> prepareAndPlay((currentIndex + 1) % tracks.size)
             currentIndex < tracks.size - 1 -> prepareAndPlay(currentIndex + 1)
-            else -> { player.seekTo(0); player.pause() } // end of list, stop
+            else -> {
+                pausePlayback()
+                player.seekTo(0)
+                isTransitioning = false
+                if (!keepServiceWhenPaused()) requestServiceStop(removeNotification = true)
+                else updatePlaybackState()
+            }
         }
     }
 
     fun prev() {
+        cancelCatalogPlay()
         if (isTransitioning) return
         isTransitioning = true
         if (tracks.isEmpty()) { isTransitioning = false; return }
@@ -486,6 +576,7 @@ class PlaybackService : Service() {
         }
         when {
             shuffleOn -> {
+                alignShuffleCursor()
                 shufflePos = ((shufflePos - 1) + shuffleOrder.size) % shuffleOrder.size
                 prepareAndPlay(shuffleOrder[shufflePos])
             }
@@ -500,12 +591,14 @@ class PlaybackService : Service() {
     }
 
     fun playNextTrack(track: Track) {
+        cancelCatalogPlay()
         if (tracks.isEmpty()) {
             tracks.add(track)
             prepareAndPlay(0)
             notifyQueueChanged()
             return
         }
+        if (shuffleOn) alignShuffleCursor()
         val insertIndex = currentIndex + 1
         tracks.add(insertIndex, track)
         if (shuffleOn) {
@@ -520,12 +613,14 @@ class PlaybackService : Service() {
     }
 
     fun enqueueTrack(track: Track) {
+        cancelCatalogPlay()
         if (tracks.isEmpty()) {
             tracks.add(track)
             prepareAndPlay(0)
             notifyQueueChanged()
             return
         }
+        if (shuffleOn) alignShuffleCursor()
         tracks.add(track)
         if (shuffleOn) {
             shuffleOrder.add(tracks.size - 1)
@@ -537,6 +632,16 @@ class PlaybackService : Service() {
     fun cycleRepeat() {
         repeatMode = (repeatMode + 1) % 3
         onRepeatChanged?.invoke(repeatMode)
+    }
+
+    private fun alignShuffleCursor() {
+        // Direct queue selections and initial library seeding can bypass shuffled navigation.
+        if (shuffleOrder.size != tracks.size) {
+            buildShuffleOrder()
+        } else if (shuffleOrder.getOrNull(shufflePos) != currentIndex) {
+            val position = shuffleOrder.indexOf(currentIndex)
+            if (position >= 0) shufflePos = position else buildShuffleOrder()
+        }
     }
 
     private fun buildShuffleOrder() {
@@ -552,14 +657,12 @@ class PlaybackService : Service() {
         batchEnrichmentJob?.cancel()
         batchEnrichmentJob = serviceScope.launch {
             val snapshot = tracks.toList()
-            for (i in snapshot.indices) {
-                val t = snapshot[i]
+            for (t in snapshot) {
                 if (t.filePath.isNotBlank() && t.albumArtUri == t.mediaStoreAlbumArtUri) {
                     val enriched = withContext(Dispatchers.IO) { MediaStoreScanner.enrichTrack(applicationContext, t) }
                     ensureActive()
-                    if (i in tracks.indices && enriched != tracks[i]) {
-                        tracks[i] = enriched
-                        mainHandler.post { onQueueChanged?.invoke(tracks.toList()) }
+                    if (replaceOwnedQueueEntries(tracks, t, enriched)) {
+                        notifyQueueChanged()
                     }
                 }
                 try { delay(1000L) } catch (_: Exception) { break }
@@ -591,6 +694,7 @@ class PlaybackService : Service() {
         if (isStoppingService) return
         android.util.Log.d("PlaybackSvc", "requestServiceStop removeNotification=$removeNotification")
         isStoppingService = true
+        cancelCatalogPlay()
         stopPositionPolling()
         mainHandler.removeCallbacks(metadataNotificationRunnable)
         currentEnrichmentJob?.cancel()
@@ -697,8 +801,18 @@ class PlaybackService : Service() {
             return cachedArtBitmap
         }
         return try {
+            // Notification artwork must not decode a source-sized bitmap on the service thread.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)?.also { decoded ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            val largestSide = maxOf(bounds.outWidth, bounds.outHeight)
+            while ((largestSide - 1) / sample >= 512) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, options)?.also { decoded ->
                     cachedArtUri = key
                     cachedArtBitmap = decoded
                     albumArtCache.put(key, decoded)
@@ -713,8 +827,13 @@ class PlaybackService : Service() {
         }
     }
 
-    fun moveQueueItem(from: Int, to: Int): Boolean {
-        if (from !in tracks.indices || to !in tracks.indices || from == to) return false
+    fun moveQueueItem(
+        from: Int, to: Int, source: Track, destination: Track, onAccepted: () -> Unit
+    ): Boolean {
+        if (isStoppingService || from == to ||
+            tracks.getOrNull(from) !== source || tracks.getOrNull(to) !== destination
+        ) return false
+        cancelCatalogPlay()
         val moved = tracks.removeAt(from)
         tracks.add(to, moved)
 
@@ -728,6 +847,9 @@ class PlaybackService : Service() {
         if (shuffleOn) {
             buildShuffleOrder()
         }
+        // Notify the initiating adapter of the exact move before publishing the full snapshot.
+        // ItemTouchHelper needs notifyItemMoved while handling its onMove callback.
+        onAccepted()
         onTrackChanged?.invoke(currentIndex)
         notifyQueueChanged()
         return true

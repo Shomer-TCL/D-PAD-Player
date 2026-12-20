@@ -53,32 +53,53 @@ class MainActivity : AppCompatActivity() {
 
     // Service binding
     private var service: PlaybackService? = null
-    private var bound = false
+    private var registeredConnection: ServiceConnection? = null
+    private var callbackOwner: Any? = null
 
-    private val connection = object : ServiceConnection {
+    private fun newConnection(): ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            service = (binder as PlaybackService.LocalBinder).getService()
-            bound = true
-            // Push current track list into service only if the service queue is empty
+            if (registeredConnection !== this) return
+            val svc = (binder as? PlaybackService.LocalBinder)?.getService() ?: return
+            detachPlaybackCallbacks()
+            service = svc
             viewModel.tracks.value?.let { tracks ->
-                if (service!!.tracks.isEmpty() && tracks.isNotEmpty()) {
-                    service!!.tracks.addAll(tracks)
-                    // (Optional) service!!.notifyQueueChanged() if you exposed it publicly
-                }
+                if (svc.tracks.isEmpty() && tracks.isNotEmpty()) svc.tracks.addAll(tracks)
             }
-            // Restore selected index in adapter
-            val idx = service!!.currentIndex
-            if (idx >= 0) viewModel.setCurrentIndex(idx)
-            
-            // Set initial queue state to ViewModel
-            viewModel.setQueue(service!!.tracks.toList())
-            
             setupServiceCallbacks()
+            viewModel.setQueue(svc.tracks.toList())
+            viewModel.setCurrentIndex(svc.currentIndex)
+            viewModel.setPlaying(svc.isPlaying)
+            viewModel.setPosition(svc.currentPosition)
+            viewModel.setShuffleOn(svc.shuffleOn)
+            viewModel.setRepeatMode(svc.repeatMode)
         }
+
         override fun onServiceDisconnected(name: ComponentName) {
-            bound = false
-            service = null
+            if (registeredConnection !== this) return
+            // The registration remains active and Android may reconnect it.
+            detachPlaybackCallbacks()
+            viewModel.setCurrentIndex(-1)
+            viewModel.setQueue(emptyList())
+            viewModel.setPlaying(false)
+            viewModel.setPosition(0L)
+            viewModel.setSleepTimerRemainingMs(-1L)
         }
+    }
+
+    private fun detachPlaybackCallbacks() {
+        val svc = service
+        val owner = callbackOwner
+        service = null
+        callbackOwner = null
+        if (svc == null || owner == null || svc.uiCallbackOwner !== owner) return
+        svc.uiCallbackOwner          = null
+        svc.onTrackChanged           = null
+        svc.onPlaybackStateChanged   = null
+        svc.onPositionChanged        = null
+        svc.onShuffleChanged         = null
+        svc.onRepeatChanged          = null
+        svc.onQueueChanged           = null
+        svc.onSleepTimerChanged      = null
     }
 
     private val requestPermissionLauncher =
@@ -119,24 +140,20 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         Intent(this, PlaybackService::class.java).also { intent ->
             ContextCompat.startForegroundService(this, intent)
+            val connection = newConnection()
+            registeredConnection = connection
+            // Even a false return requires releasing this registration in onStop.
             bindService(intent, connection, BIND_AUTO_CREATE)
         }
     }
 
     override fun onStop() {
+        pendingBackPress = pendingBackPress?.copy(entryId = null)
+        val connection = registeredConnection
+        registeredConnection = null
+        detachPlaybackCallbacks()
+        if (connection != null) unbindService(connection)
         super.onStop()
-        android.util.Log.d("MainAct", "onStop bound=$bound")
-        if (bound) {
-            service?.onTrackChanged         = null
-            service?.onPlaybackStateChanged = null
-            service?.onPositionChanged      = null
-            service?.onShuffleChanged       = null
-            service?.onRepeatChanged        = null
-            service?.onQueueChanged         = null
-            service?.onSleepTimerChanged    = null
-            unbindService(connection)
-            bound = false
-        }
     }
 
     // ── Fragment navigation ────────────────────────────────────────────────────
@@ -229,21 +246,45 @@ class MainActivity : AppCompatActivity() {
         service?.playTracks(tracks, startIndex)
     }
 
-    fun playPlaylist(playlistId: Long, startIndex: Int) {
-        lifecycleScope.launch {
-            val tracks = viewModel.resolvePlaylistTracks(playlistId)
-            if (tracks.isNotEmpty()) {
-                playTracks(tracks, startIndex.coerceIn(0, tracks.size - 1))
-            }
-        }
-    }
-
     private fun isPlayerVisible() =
         supportFragmentManager.findFragmentByTag(TAG_PLAYER)?.isVisible == true
 
     // ── D-pad key handling ─────────────────────────────────────────────────────
 
+    private data class BackPress(val deviceId: Int, val downTime: Long, val entryId: Int?)
+    private var pendingBackPress: BackPress? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) pendingBackPress = pendingBackPress?.copy(entryId = null)
+    }
+
+    private fun handleStackBack(event: KeyEvent): Boolean {
+        val manager = supportFragmentManager
+        val count = manager.backStackEntryCount
+        val entryId = if (count == 0) null else manager.getBackStackEntryAt(count - 1).id
+        val pending = pendingBackPress
+        val matches = pending != null && pending.deviceId == event.deviceId &&
+            pending.downTime == event.downTime
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            pendingBackPress = if (entryId == null) null
+                else BackPress(event.deviceId, event.downTime, entryId.takeIf { hasWindowFocus() })
+            return pendingBackPress != null
+        }
+        if (!matches) return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            pendingBackPress = null
+            val ownedEntry = pending?.entryId
+            if (!event.isCanceled && hasWindowFocus() && !manager.isStateSaved &&
+                ownedEntry != null && ownedEntry == entryId
+            ) manager.popBackStack()
+        }
+        return true
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Own both halves of a physical Back press when navigating the app stack.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && handleStackBack(event)) return true
         // Left soft key / Menu: open the focused row's menu, else the page menu.
         // A focused text field keeps these keys.
         if (DpadKeys.isMenu(event.keyCode) && !DpadKeys.isTextField(currentFocus)) {
@@ -257,13 +298,6 @@ class MainActivity : AppCompatActivity() {
 
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                // Back key always pops the stack
-                KeyEvent.KEYCODE_BACK -> {
-                    if (supportFragmentManager.backStackEntryCount > 0) {
-                        supportFragmentManager.popBackStack()
-                        return true
-                    }
-                }
                 // Media keys work from any screen
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayPause(); return true }
                 KeyEvent.KEYCODE_MEDIA_NEXT       -> { sendCmd("NEXT"); return true }
@@ -322,8 +356,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun togglePlayPause() {
-        val svc = service ?: return
-        if (svc.isPlaying) sendCmd("PAUSE") else sendCmd("PLAY")
+        service?.togglePlayback()
     }
 
     fun playTrack(index: Int) {
@@ -348,12 +381,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun playNext(track: Track) {
-        service?.playNextTrack(track)
+        val playback = service ?: run {
+            showMessage(getString(R.string.msg_playback_unavailable))
+            return
+        }
+        playback.playNextTrack(track)
         showMessage(getString(R.string.msg_playing_next, track.title))
     }
 
     fun addToQueue(track: Track) {
-        service?.enqueueTrack(track)
+        val playback = service ?: run {
+            showMessage(getString(R.string.msg_playback_unavailable))
+            return
+        }
+        playback.enqueueTrack(track)
         showMessage(getString(R.string.msg_added_to_queue, track.title))
     }
 
@@ -373,8 +414,10 @@ class MainActivity : AppCompatActivity() {
 
     fun sleepTimerRemainingMs(): Long = service?.sleepTimerRemainingMs() ?: -1L
 
-    fun moveQueueItem(from: Int, to: Int): Boolean {
-        return service?.moveQueueItem(from, to) == true
+    fun moveQueueItem(
+        from: Int, to: Int, source: Track, destination: Track, onAccepted: () -> Unit
+    ): Boolean {
+        return service?.moveQueueItem(from, to, source, destination, onAccepted) == true
     }
 
     fun openEqualizer() {
@@ -424,8 +467,14 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.dialog_add_to_playlist_title)
             .setItems(options) { _, which ->
                 if (which < playlists.size) {
-                    viewModel.addTracksToPlaylist(playlists[which].id, listOf(track))
-                    showMessage(getString(R.string.msg_added_to_playlist, playlists[which].name))
+                    val target = playlists[which]
+                    lifecycleScope.launch {
+                        val added = viewModel.addTracksToPlaylist(target.id, listOf(track))
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                            showMessage(if (added) getString(R.string.msg_added_to_playlist, target.name)
+                                else getString(R.string.msg_playlist_change_failed))
+                        }
+                    }
                 } else {
                     showCreateAndAddDialog(track)
                 }
@@ -444,8 +493,13 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.action_create) { _, _ ->
                 val name = editText.text.toString().trim()
                 if (name.isNotEmpty()) {
-                    viewModel.createPlaylist(name, listOf(track))
-                    showMessage(getString(R.string.msg_playlist_created, name))
+                    lifecycleScope.launch {
+                        val created = viewModel.createPlaylist(name, listOf(track))
+                        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                            showMessage(if (created) getString(R.string.msg_playlist_created, name)
+                                else getString(R.string.msg_playlist_change_failed))
+                        }
+                    }
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)
@@ -480,38 +534,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupServiceCallbacks() {
         val svc = service ?: return
+        val owner = Any()
+        callbackOwner = owner
+        svc.uiCallbackOwner = owner
+        fun current() = service === svc && callbackOwner === owner && svc.uiCallbackOwner === owner
         svc.onTrackChanged = { index ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setCurrentIndex(index)
             }
         }
         svc.onPlaybackStateChanged = { isPlaying ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setPlaying(isPlaying)
             }
         }
         svc.onPositionChanged = { pos ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setPosition(pos)
             }
         }
         svc.onShuffleChanged = { on ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setShuffleOn(on)
             }
         }
         svc.onRepeatChanged = { mode ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setRepeatMode(mode)
             }
         }
         svc.onQueueChanged = { q ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setQueue(q)
             }
         }
         svc.onSleepTimerChanged = { remaining ->
             runOnUiThread {
+                if (!current()) return@runOnUiThread
                 viewModel.setSleepTimerRemainingMs(remaining)
             }
         }
@@ -567,31 +632,22 @@ class MainActivity : AppCompatActivity() {
         return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun onPermissionGranted() {
+    private fun onPermissionGranted(reportSuccess: Boolean = false) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val sortOrder = prefs.getString("sort_order", "title") ?: "title"
-        viewModel.loadTracks(sortOrder)
+        viewModel.loadTracks(sortOrder) { count ->
+            if (isFinishing || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                return@loadTracks
+            }
+            if (count == null) showMessage(getString(R.string.scan_failed))
+            else if (reportSuccess) showMessage(getString(R.string.scan_complete, count))
+        }
     }
 
     fun rescanLibrary() {
         if (hasStoragePermission()) {
-            onPermissionGranted()
             showMessage(getString(R.string.msg_rescanning_library))
-            // Replace the "scanning" message with a result once the scan lands,
-            // so the user always gets a definite outcome.
-            viewModel.isScanning.observe(this, object : androidx.lifecycle.Observer<Boolean> {
-                private var done = false
-                override fun onChanged(scanning: Boolean) {
-                    if (!scanning && !done) {
-                        done = true
-                        showMessage(getString(
-                            R.string.scan_complete,
-                            viewModel.tracks.value?.size ?: 0
-                        ))
-                        viewModel.isScanning.removeObserver(this)
-                    }
-                }
-            })
+            onPermissionGranted(reportSuccess = true)
         } else {
             checkPermissionsAndLoad()
         }

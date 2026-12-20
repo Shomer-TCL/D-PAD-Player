@@ -63,7 +63,21 @@ class AlbumDetailFragment : Fragment() {
 
         var focusRequested = false
         viewModel.albums.observe(viewLifecycleOwner) { albums ->
-            val album = albums.find { it.id == albumId } ?: return@observe
+            val album = albums.find { it.id == albumId }
+            if (album == null) {
+                adapter.updateTracks(emptyList())
+                bindListState(
+                    root = view,
+                    itemCount = 0,
+                    isLoading = false,
+                    isSearching = false,
+                    query = "",
+                    emptyTitle = getString(R.string.empty_title_album_empty),
+                    emptyBody = getString(R.string.empty_body_album_empty),
+                    emptyIcon = R.drawable.ic_album
+                )
+                return@observe
+            }
             tvTitle.text  = album.name
             tvAlbum.text  = album.name
             tvArtist.text = album.artist

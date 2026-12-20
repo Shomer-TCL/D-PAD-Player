@@ -9,11 +9,15 @@
         <item quantity="other">%1$d tracks</item>
     </plurals>
 
+    <string name="pref_external_catalog_title">Share library with other media apps</string>
+    <string name="pref_external_catalog_summary">Allow other media browsers, including compatible car displays, to see song, album, and artist names. Playlists and listening history stay private.</string>
+
     <!-- Home menu items -->
     <string name="menu_songs">Songs</string>
     <string name="menu_albums">Albums</string>
     <string name="menu_artists">Artists</string>
     <string name="menu_genres">Genres</string>
+    <string name="media_browser_more_items">More items</string>
     <string name="menu_playlists">Playlists</string>
     <string name="menu_settings">Settings</string>
 
@@ -97,6 +101,7 @@
     <string name="search_clear">Clear search</string>
     <string name="scanning_library">Scanning your music library…</string>
     <string name="scan_complete">Library updated · %1$d songs</string>
+    <string name="scan_failed">Couldn’t refresh your music library. Check access or try Rescan library again.</string>
 
     <!-- ── Library tabs ─────────────────────────────────────────────────── -->
     <string name="tab_folders">Folders</string>
@@ -255,15 +260,23 @@
     <string name="menu_delete_playlist">Delete playlist</string>
     <string name="msg_playlist_renamed">Renamed to “%1$s”</string>
     <string name="msg_playlist_deleted">Deleted “%1$s”</string>
+    <string name="msg_playlist_change_failed">Could not update this playlist.</string>
     <string name="msg_playlist_rename_empty">Playlist name can\'t be empty</string>
     <string name="msg_shuffle_on">Shuffle on</string>
     <string name="msg_shuffle_off">Shuffle off</string>
     <string name="msg_repeat_all">Repeat all</string>
     <string name="msg_repeat_one">Repeat one</string>
     <string name="msg_repeat_off">Repeat off</string>
+    <string name="msg_playback_unavailable">Playback is unavailable right now.</string>
     <string name="msg_equalizer_unavailable">Equalizer unavailable right now</string>
     <string name="msg_no_system_equalizer">No system equalizer found</string>
     <string name="msg_moved_queue_item">Moved “%1$s” to position %2$d</string>
+    <string name="dialog_m3u_replace_title">Replace this playlist?</string>
+    <string name="dialog_m3u_replace_body">This replaces its current tracks with %1$d matching tracks from the file. Unavailable or ambiguous entries: %2$d.</string>
+    <string name="action_replace_playlist">Replace</string>
+    <string name="msg_m3u_import_failed">The playlist could not be replaced. Its tracks were not changed by this import.</string>
+    <string name="action_remove_playlist_slot">Remove from playlist</string>
+    <string name="msg_playlist_slot_changed">That playlist entry changed. Select it again.</string>
     <string name="msg_m3u_read_failed">Could not read the M3U file</string>
     <string name="msg_m3u_no_matches">No matching local tracks found in that M3U</string>
     <string name="msg_m3u_exported">Playlist exported</string>

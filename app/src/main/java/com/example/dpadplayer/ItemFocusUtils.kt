@@ -257,12 +257,13 @@ fun View.setupDpadItem(
     onHold: (() -> Boolean)? = null,
     onClick: () -> Unit
 ) {
+    val okTracker = OkHoldTracker()
     setOnFocusChangeListener { v, hasFocus ->
+        if (!hasFocus) okTracker.reset()
         v.isSelected = hasFocus
         onFocusChanged?.invoke(v, hasFocus)
     }
     // OK acts on key-up; holding OK runs the view's long-click (row menu) once.
-    val okTracker = OkHoldTracker()
     setOnKeyListener { v, keyCode, event ->
         if (DpadKeys.isOk(keyCode)) {
             okTracker.onOkKey(event, onClick = onClick, onHold = onHold ?: { v.performLongClick() })

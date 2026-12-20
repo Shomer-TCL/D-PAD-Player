@@ -31,10 +31,17 @@ class TrackAdapter(
     fun updateTracks(newItems: List<Track>, stableKeys: List<Any> = newItems.map { it.uri }) {
         require(stableKeys.size == newItems.size)
         if (isQueue) {
-            // An accepted drag already delivered notifyItemMoved for this exact snapshot.
-            if (items.size == newItems.size && itemKeys == stableKeys &&
-                items.indices.all { items[it] === newItems[it] }
-            ) return
+            // Keep holders/focus for metadata-only refreshes, including repeated tracks in a queue.
+            // Reorders already notifyItemMoved via moveItem; replacements with changed identities still
+            // require rebinding the queue without guessing which occurrence of a duplicate is which.
+            if (itemKeys == stableKeys) {
+                val oldItems = items
+                items = newItems.toList()
+                items.indices.forEach { index ->
+                    if (oldItems[index] !== items[index]) notifyItemChanged(index)
+                }
+                return
+            }
             items = newItems.toList()
             itemKeys = stableKeys.toList()
             notifyDataSetChanged()

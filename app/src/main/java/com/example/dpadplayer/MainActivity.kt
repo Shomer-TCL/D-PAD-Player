@@ -293,6 +293,10 @@ class MainActivity : AppCompatActivity() {
             }
             return true
         }
+        // Dispatch queue reordering before the focused row's own key listener.
+        val queue = supportFragmentManager.findFragmentById(R.id.fragment_container) as? QueueFragment
+        if (queue?.handleQueueKey(event) == true) return true
+
         // Left/Right inside the Library pages switch tabs.
         if (libraryFragment()?.handleTabKey(event) == true) return true
 

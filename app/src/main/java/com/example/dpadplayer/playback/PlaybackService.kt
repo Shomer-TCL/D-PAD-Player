@@ -28,6 +28,7 @@ import androidx.preference.PreferenceManager
 import com.example.dpadplayer.MainActivity
 import com.example.dpadplayer.MediaStoreScanner
 import com.example.dpadplayer.R
+import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
@@ -36,7 +37,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,7 +113,9 @@ class PlaybackService : Service() {
     private var lastNotificationProgressUpdateAt = 0L
     private var cachedArtUri: String? = null
     private var cachedArtBitmap: Bitmap? = null
-    private val albumArtCache = LruCache<String, Bitmap>(16)
+    private val albumArtCache = object : LruCache<String, Bitmap>(4 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount + 1023) / 1024
+    }
     private var sleepTimerRunnable: Runnable? = null
     private var sleepTimerEndAtMs: Long = -1L
     private var lastSleepRemainingBucket: Long = Long.MIN_VALUE
@@ -166,7 +168,10 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        player = ExoPlayer.Builder(this).build()
+        player = ExoPlayer.Builder(this)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
         // Coroutine scope for background work tied to Service lifecycle
         serviceScope = CoroutineScope(Dispatchers.Main + Job())
 
@@ -280,7 +285,7 @@ class PlaybackService : Service() {
         stopPositionPolling()
         mainHandler.removeCallbacks(metadataNotificationRunnable)
         currentEnrichmentJob?.cancel()
-        batchEnrichmentJob?.cancel()
+
         cachedArtBitmap = null
         cachedArtUri = null
         albumArtCache.evictAll()
@@ -526,15 +531,14 @@ class PlaybackService : Service() {
         if (shuffleOn) buildShuffleOrder()
         prepareAndPlay(startIndex)
         notifyQueueChanged()
-        // Restart batch enrichment when a new queue is played
-        restartBatchEnrichment()
+
     }
 
     private var isTransitioning = false
     // Coroutine scope and jobs for background enrichment
     private lateinit var serviceScope: CoroutineScope
     private var currentEnrichmentJob: Job? = null
-    private var batchEnrichmentJob: Job? = null
+
 
     fun next() {
         cancelCatalogPlay()
@@ -626,7 +630,7 @@ class PlaybackService : Service() {
             shuffleOrder.add(tracks.size - 1)
         }
         notifyQueueChanged()
-        restartBatchEnrichment()
+
     }
 
     fun cycleRepeat() {
@@ -648,26 +652,6 @@ class PlaybackService : Service() {
         shuffleOrder.clear()
         shuffleOrder.addAll((tracks.indices).toMutableList().also { it.shuffle() })
         shufflePos = shuffleOrder.indexOf(currentIndex).coerceAtLeast(0)
-    }
-
-    // Start or restart the background batch enrichment worker. The worker runs
-    // slowly across the queue, enriching one track roughly every second to
-    // avoid resource spikes on large libraries.
-    private fun restartBatchEnrichment() {
-        batchEnrichmentJob?.cancel()
-        batchEnrichmentJob = serviceScope.launch {
-            val snapshot = tracks.toList()
-            for (t in snapshot) {
-                if (t.filePath.isNotBlank() && t.albumArtUri == t.mediaStoreAlbumArtUri) {
-                    val enriched = withContext(Dispatchers.IO) { MediaStoreScanner.enrichTrack(applicationContext, t) }
-                    ensureActive()
-                    if (replaceOwnedQueueEntries(tracks, t, enriched)) {
-                        notifyQueueChanged()
-                    }
-                }
-                try { delay(1000L) } catch (_: Exception) { break }
-            }
-        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -698,7 +682,7 @@ class PlaybackService : Service() {
         stopPositionPolling()
         mainHandler.removeCallbacks(metadataNotificationRunnable)
         currentEnrichmentJob?.cancel()
-        batchEnrichmentJob?.cancel()
+
         cachedArtBitmap = null
         cachedArtUri = null
         albumArtCache.evictAll()

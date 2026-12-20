@@ -16,6 +16,14 @@ import com.google.android.material.button.MaterialButton
 class QueueFragment : Fragment() {
 
     private val viewModel: MusicViewModel by activityViewModels()
+    private var reorderFocusedRow: ((KeyEvent) -> Boolean)? = null
+
+    internal fun handleQueueKey(event: KeyEvent): Boolean = reorderFocusedRow?.invoke(event) == true
+
+    override fun onDestroyView() {
+        reorderFocusedRow = null
+        super.onDestroyView()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
         inflater.inflate(R.layout.fragment_queue, container, false)
@@ -83,26 +91,28 @@ class QueueFragment : Fragment() {
         // D-pad reordering: LEFT/RIGHT on a focused row moves it within the
         // queue. UP/DOWN keep their normal "move between rows" meaning so the
         // list stays predictable, while LEFT/RIGHT are otherwise unused here.
-        recycler.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+        reorderFocusedRow = reorder@{ event ->
+            val keyCode = event.keyCode
             if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) {
-                return@setOnKeyListener false
+                return@reorder false
             }
 
-            val focused = recycler.findFocus() ?: return@setOnKeyListener false
+            val focused = recycler.findFocus() ?: return@reorder false
             var child: View = focused
             while (child.parent != recycler && child.parent is View) child = child.parent as View
+            if (child.parent != recycler) return@reorder false
             val from = recycler.getChildAdapterPosition(child)
-            if (from == RecyclerView.NO_POSITION) return@setOnKeyListener false
+            if (from == RecyclerView.NO_POSITION) return@reorder false
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || event.isCanceled) return@reorder true
 
             val count = adapter.itemCount
             val to = if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) from - 1 else from + 1
             if (to !in 0 until count) {
                 // Already at the edge — still swallow the key so focus doesn't
                 // jump out of the list into the surrounding chrome.
-                return@setOnKeyListener true
+                return@reorder true
             }
-            val source = moveQueueRow(from, to) ?: return@setOnKeyListener true
+            val source = moveQueueRow(from, to) ?: return@reorder true
             val revision = moveRevision
             recycler.post {
                 if (this.view !== view || revision != moveRevision || adapter.itemAt(to) !== source) {

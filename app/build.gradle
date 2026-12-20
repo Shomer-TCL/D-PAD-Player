@@ -40,6 +40,11 @@ android {
         // no other features needed here; placeholder to keep Gradle happy if extended
     }
 
+    // Bundle checked-in Room schema history in the instrumentation APK, not the app.
+    sourceSets {
+        androidTest.assets.srcDir "$projectDir/schemas"
+    }
+
     testOptions {
         unitTests.includeAndroidResources = true
     }

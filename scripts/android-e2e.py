@@ -1,0 +1,154 @@
+import pathlib
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+OUT = pathlib.Path("smoke-out")
+UI = "/sdcard/shomer-e2e-window.xml"
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], check=check, timeout=45,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+
+
+def until(message, f, seconds=60):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = f()
+        if result:
+            return result
+        time.sleep(0.6)
+    raise RuntimeError(f"Timed out: {message}")
+
+
+def ui():
+    adb("shell", "rm", "-f", UI)
+    adb("shell", "uiautomator", "dump", UI, check=False)
+    raw = adb("exec-out", "cat", UI, check=False)
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return ET.Element("hierarchy")
+    (OUT / "window.xml").write_text(raw, encoding="utf-8")
+    return root
+
+
+def key(*keys):
+    for k in keys:
+        adb("shell", "input", "keyevent", "KEYCODE_" + k)
+
+
+def text(node):
+    return node.get("text", "")
+
+
+def text_visible(label):
+    return any(text(n) == label for n in ui().iter("node"))
+
+
+def tap_node(n):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds", "")))
+    if x1 >= x2 or y1 >= y2:
+        raise RuntimeError(f"No touch bounds for {n.attrib}")
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def launch(activity):
+    key("WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    result = adb("shell", "am", "start", "-W", "-n", activity)
+    if not re.search(r"(?m)^Status:\s+ok\s*$", result):
+        raise RuntimeError(f"Activity did not start: {result}")
+
+
+def scan_fixture(path, uri, projection, needle):
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+        "-d", "file://" + path)
+    def media():
+        response = adb("shell", "content", "query", "--uri", uri, "--projection", projection)
+        return next((line for line in response.splitlines() if needle in line), None)
+    return until("synthetic item indexed by MediaStore", media)
+
+
+def check_crash(package):
+    result = adb("logcat", "-b", "crash", "-d")
+    if re.search(r"Process:\s+" + re.escape(package) + r"(?:[^a-zA-Z0-9_.]|$)", result):
+        raise RuntimeError(f"{package} crashed:\n{result}")
+
+
+import math
+import struct
+import tempfile
+import wave
+
+PACKAGE = "com.shomer.music"
+FIXTURE = "shomer-e2e-tone"
+STORE = "content://media/external/audio/media"
+
+
+def music_session(state):
+    dump = adb("shell", "dumpsys", "media_session")
+    # AOSP formats each session record with its own package and PlaybackState.
+    blocks = re.split(r"(?m)(?=^\s*package=)", dump)
+    return any(re.match(r"\s*package=" + re.escape(PACKAGE) + r"\s*(?:\r?\n|$)", b)
+               and re.search(r"\bstate=PlaybackState\s*\{?\s*state=" + str(state) + r"\b", b)
+               and FIXTURE.lower() in b.lower() for b in blocks)
+
+
+def main():
+    adb("install", "app/build/outputs/apk/debug/dpadmp3.apk")
+    tests = list(pathlib.Path("app/build/outputs/apk/androidTest/debug").glob("*.apk"))
+    if len(tests) != 1:
+        raise RuntimeError(f"Expected one instrumentation APK: {tests}")
+    adb("install", "-t", str(tests[0]))
+    migrations = adb("shell", "am", "instrument", "-w", "-e", "class",
+                     "com.example.dpadplayer.db.MigrationTest",
+                     PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner")
+    (OUT / "room-migrations.txt").write_text(migrations, encoding="utf-8")
+    if "OK (3 tests)" not in migrations or "FAILURES" in migrations:
+        raise RuntimeError("The three historical Room migration tests did not pass")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.READ_EXTERNAL_STORAGE")
+    with tempfile.TemporaryDirectory() as directory:
+        local = pathlib.Path(directory, FIXTURE + ".wav")
+        rate = 16000
+        period = b"".join(struct.pack("<h", int(300 * math.sin(2 * math.pi * i / 40))) for i in range(40))
+        with wave.open(str(local), "wb") as wav:
+            wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+            wav.writeframes(period * (rate * 45 // 40))
+        phone = "/sdcard/Music/" + local.name
+        adb("shell", "mkdir", "-p", "/sdcard/Music")
+        adb("push", str(local), phone)
+    row = scan_fixture(phone, STORE, "_id:_display_name:is_music", FIXTURE + ".wav")
+    if not re.search(r"\bis_music=1\b", row):
+        raise RuntimeError(f"MediaStore did not classify the fixture as music: {row}")
+
+    adb("logcat", "-c")
+    launch(PACKAGE + "/com.example.dpadplayer.MainActivity")
+    menu = until("Songs on the home screen",
+                 lambda: next((n for n in ui().iter("node") if text(n) == "Songs"), None))
+    tap_node(menu)
+    until("the synthetic WAV in the Songs list",
+          lambda: any(FIXTURE in text(n).lower() and n.get("resource-id", "").endswith("/tv_item_title")
+                      for n in ui().iter("node")))
+    # Songs gives the first track focus after its list loads. Activate through a real key pair.
+    key("DPAD_CENTER")
+    until("the app media session playing the WAV", lambda: music_session(3), seconds=18)
+    key("MEDIA_PLAY_PAUSE")
+    until("the same media session paused by a media key", lambda: music_session(2), seconds=12)
+    check_crash(PACKAGE)
+    print("PASS: indexed synthetic WAV, opened Songs, played via D-pad and paused via a media key.")
+
+
+if __name__ == "__main__":
+    OUT.mkdir(exist_ok=True)
+    try:
+        main()
+    except Exception:
+        try:
+            (OUT / "logcat.txt").write_text(adb("logcat", "-d", check=False), encoding="utf-8")
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        raise

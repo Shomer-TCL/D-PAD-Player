@@ -46,6 +46,17 @@ The planned release tag for 0.9.8 (version code 17) is `android-v0.9.8`. Check t
 
 Local playlists, Recently played, and Most played remain in the app and are never returned by its external media browser. Android-trusted media controllers can browse songs, albums, and artists. For a compatible car display or other media browser that Android does not trust, turn on **Share library with other media apps** in Settings; it is off by default. This option shares the catalog with other media browsers generally, not just one car or app. It does not share playlists or history. Playback notifications and system media controls do not require this option. Large external lists are served in pages. On browsers without pagination, open **More items** for the next set.
 
+## ROM prerequisites
+
+D-PAD Player is a regular app (`com.shomer.music`, Android 5.0 or later; TCL Flip 2
+uses Android 11). It does not need a platform signature, `privapp-permissions` XML,
+default app role, or custom Shomer service. On Android 11 grant storage/media access
+so MediaStore can show local songs. Newer Android versions ask for Music and Audio
+and, separately, notifications. Keep Android's media playback and notification
+controls available. The launcher is `com.example.dpadplayer.MainActivity`; its
+Kotlin namespace is not the APK identity. For manual upgrades, keep the installed
+package ID and signing certificate compatible.
+
 ## Build from source
 
 ### Requirements
@@ -75,6 +86,18 @@ JUNIT_JAR=/path/to/junit-4.13.2.jar HAMCREST_JAR=/path/to/hamcrest-core-1.3.jar 
 ```
 
 This checks the policy and media ID parsing; it does not replace Android build, lint, or head-unit testing.
+
+[Emulator E2E](https://github.com/Shomer-TCL/D-PAD-Player/actions/workflows/android-e2e.yml)
+runs manually or when its workflow file changes on main. It builds both debug APKs, runs all three Room migration tests, indexes a generated WAV, plays it with the D-pad and pauses it with a media key.
+The workflow needs no release key, does not publish an APK, and does not replace
+physical Flip 2 testing.
+
+## Manual releases
+
+Android signing and GitHub release uploads are manual. For Android use the existing
+release signing settings in `signing.local.properties.example`, then build
+`./gradlew :app:assembleRelease` and verify the signing certificate before distributing
+an APK. npm package publication is separate and manual; no tag starts it.
 
 ## Changelog
 

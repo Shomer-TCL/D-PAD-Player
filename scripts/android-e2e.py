@@ -75,12 +75,22 @@ def launch(activity):
 def scan_fixture(path, uri, projection, needle):
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
         "-d", "file://" + path)
+    seen = {"tries": 0, "rows": ""}
     def media():
+        seen["tries"] += 1
+        if seen["tries"] % 15 == 0:
+            # The scan request is sometimes dropped right after boot; ask again.
+            adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                "-d", "file://" + path)
         response = adb("shell", "content", "query", "--uri", uri, "--projection", projection)
+        seen["rows"] = [line for line in response.splitlines() if needle in line]
         # A pushed file shows up first as a bare row (is_music=NULL); wait for the scan to fill it.
-        return next((line for line in response.splitlines()
-                     if needle in line and "=NULL" not in line), None)
-    return until("synthetic item indexed by MediaStore", media)
+        return next((line for line in seen["rows"] if "=NULL" not in line), None)
+    try:
+        return until("synthetic item indexed by MediaStore", media, seconds=120)
+    except RuntimeError:
+        print("MediaStore rows for the fixture:", seen["rows"], flush=True)
+        raise
 
 
 def check_crash(package):

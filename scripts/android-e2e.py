@@ -73,15 +73,20 @@ def launch(activity):
 
 
 def scan_fixture(path, uri, projection, needle):
+    # MediaProvider files rows under the real path; /sdcard is only a link to it.
+    real = path.replace("/sdcard/", "/storage/emulated/0/", 1)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-        "-d", "file://" + path)
+        "-d", "file://" + real)
     seen = {"tries": 0, "rows": ""}
     def media():
         seen["tries"] += 1
         if seen["tries"] % 15 == 0:
             # The scan request is sometimes dropped right after boot; ask again.
             adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-                "-d", "file://" + path)
+                "-d", "file://" + real)
+        if seen["tries"] % 40 == 20:
+            # Rewriting the file in place makes MediaProvider scan it again when it is closed.
+            adb("shell", "cp " + real + " /data/local/tmp/shomer-rescan && cat /data/local/tmp/shomer-rescan > " + real, check=False)
         response = adb("shell", "content", "query", "--uri", uri, "--projection", projection)
         seen["rows"] = [line for line in response.splitlines() if needle in line]
         # A pushed file shows up first as a bare row (is_music=NULL); wait for the scan to fill it.

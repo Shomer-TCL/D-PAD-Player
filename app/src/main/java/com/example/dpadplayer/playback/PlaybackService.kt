@@ -785,7 +785,8 @@ class PlaybackService : Service() {
             return cachedArtBitmap
         }
         return try {
-            // Notification artwork must not decode a source-sized bitmap on the service thread.
+            // Notification artwork must not decode a source-sized bitmap on the service thread;
+            // 256 px is plenty for the notification and lock screen on a 240x320 screen.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
@@ -793,7 +794,7 @@ class PlaybackService : Service() {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
             val largestSide = maxOf(bounds.outWidth, bounds.outHeight)
-            while ((largestSide - 1) / sample >= 512) sample *= 2
+            while ((largestSide - 1) / sample >= 256) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, options)?.also { decoded ->

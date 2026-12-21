@@ -20,6 +20,15 @@ def until(message, f, seconds=60):
         if result:
             return result
         time.sleep(0.6)
+    # The artifact store is full, so print what is on screen instead of relying on window.xml.
+    try:
+        print("resumed:", [l.strip() for l in adb("shell", "dumpsys", "activity", "activities").splitlines()
+                           if "ResumedActivity" in l][:1], flush=True)
+        print("screen:", [(n.get("resource-id", "").rsplit("/", 1)[-1], text(n)[:40] or n.get("content-desc", "")[:40])
+                          for n in ui().iter("node") if text(n) or n.get("content-desc") or n.get("resource-id")][:40],
+              flush=True)
+    except Exception as error:
+        print("screen not readable:", error, flush=True)
     raise RuntimeError(f"Timed out: {message}")
 
 

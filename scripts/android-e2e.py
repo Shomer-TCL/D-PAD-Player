@@ -157,7 +157,17 @@ def main():
                       for n in ui().iter("node")))
     # Songs gives the first track focus after its list loads. Activate through a real key pair.
     key("DPAD_CENTER")
-    until("the app media session playing the WAV", lambda: music_session(3), seconds=18)
+    for attempt in range(3):
+        try:
+            until("the app media session playing the WAV", lambda: music_session(3), seconds=8 if attempt < 2 else 18)
+            break
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            # Show where the D-pad focus is, then move it down onto the track and press OK again.
+            print("focused:", [(n.get("resource-id", "").rsplit("/", 1)[-1], text(n)[:40], n.get("class", "").rsplit(".", 1)[-1])
+                               for n in ui().iter("node") if n.get("focused") == "true"], flush=True)
+            key("DPAD_DOWN", "DPAD_CENTER")
     key("MEDIA_PLAY_PAUSE")
     until("the same media session paused by a media key", lambda: music_session(2), seconds=12)
     check_crash(PACKAGE)

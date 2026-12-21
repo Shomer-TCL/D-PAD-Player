@@ -17,7 +17,7 @@ A local music player designed for D-pad, keyboard, and remote-control navigation
 
 Look for Shomer APKs on the [Shomer D-PAD Player releases page](https://github.com/Shomer-TCL/D-PAD-Player/releases). Install the APK on your device and allow music access when prompted. The [original project's releases](https://github.com/jbriones95/D-PAD-Player/releases) install a different app.
 
-The planned release tag for 0.9.8 (version code 17) is `android-v0.9.8`. Check the current Android version locally with `./scripts/android-release-version.sh`. The 0.9.8 build is not published by this change.
+The planned release tag for 0.1.0 (version code 1) is `android-v0.1.0`. Check the current Android version locally with `./scripts/android-release-version.sh`. The 0.1.0 build is not published by this change.
 
 ## Screenshots
 

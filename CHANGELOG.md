@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.8 (unreleased)
+## 0.1.0 (unreleased)
 
 - Playlists and listening history stay inside the app.
 - System-trusted controllers can still browse songs, albums, and artists. In Settings, you can also allow other media apps and compatible car displays to browse this catalog.

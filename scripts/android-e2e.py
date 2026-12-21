@@ -148,9 +148,10 @@ def main():
 
     adb("logcat", "-c")
     launch(PACKAGE + "/com.example.dpadplayer.MainActivity")
+    # A list, not the bare node: an ElementTree node with no children counts as false.
     menu = until("Songs on the home screen",
-                 lambda: next((n for n in ui().iter("node") if text(n) == "Songs"), None))
-    tap_node(menu)
+                 lambda: [n for n in ui().iter("node") if text(n) == "Songs"])
+    tap_node(menu[0])
     until("the synthetic WAV in the Songs list",
           lambda: any(FIXTURE in text(n).lower() and n.get("resource-id", "").endswith("/tv_item_title")
                       for n in ui().iter("node")))

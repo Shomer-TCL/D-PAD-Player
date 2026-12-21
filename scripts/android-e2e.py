@@ -68,7 +68,9 @@ def scan_fixture(path, uri, projection, needle):
         "-d", "file://" + path)
     def media():
         response = adb("shell", "content", "query", "--uri", uri, "--projection", projection)
-        return next((line for line in response.splitlines() if needle in line), None)
+        # A pushed file shows up first as a bare row (is_music=NULL); wait for the scan to fill it.
+        return next((line for line in response.splitlines()
+                     if needle in line and "=NULL" not in line), None)
     return until("synthetic item indexed by MediaStore", media)
 
 

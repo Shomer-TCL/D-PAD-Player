@@ -293,6 +293,14 @@ class MainActivity : AppCompatActivity() {
             }
             return true
         }
+        // Right soft key: Back, as in the other Shomer apps (no on-screen label; Menu is the left key).
+        // A focused text field keeps it.
+        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT && !DpadKeys.isTextField(currentFocus)) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && hasWindowFocus()) {
+                onBackPressedDispatcher.onBackPressed()
+            }
+            return true
+        }
         // Dispatch queue reordering before the focused row's own key listener.
         val queue = supportFragmentManager.findFragmentById(R.id.fragment_container) as? QueueFragment
         if (queue?.handleQueueKey(event) == true) return true

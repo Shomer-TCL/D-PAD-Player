@@ -11,7 +11,7 @@
 
         <!-- Status / nav bar -->
         <item name="android:statusBarColor">?attr/colorSurface</item>
-        <item name="android:navigationBarColor">?attr/colorSurface</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <!-- Let the status bar icons be dark on light themes so they remain visible -->
         <item name="android:windowLightStatusBar">true</item>
 
@@ -54,7 +54,7 @@
         <item name="android:textColorPrimary">#F2F4F7</item>
         <item name="android:textColorSecondary">#9AA4B2</item>
         <item name="android:statusBarColor">#0B0E13</item>
-        <item name="android:navigationBarColor">#0B0E13</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
@@ -215,7 +215,7 @@
         <item name="android:fontFamily">monospace</item>
         <!-- Force dark window chrome -->
         <item name="android:statusBarColor">@color/retro_surface</item>
-        <item name="android:navigationBarColor">@color/retro_surface</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <!-- Text colours: green on black -->
         <item name="android:textColorPrimary">@color/retro_onSurface</item>
         <item name="android:textColorSecondary">@color/retro_onSurfaceVariant</item>

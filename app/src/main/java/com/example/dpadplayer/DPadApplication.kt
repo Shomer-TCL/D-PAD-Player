@@ -14,6 +14,8 @@ class DPadApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // TCL's soft-key strip (MenuBar) is kept out of every window: built for that phone only.
+        TclMenuBar.install(this)
         // Use the application scope for MediaStoreScanner background writes so
         // cached album data persists independently of UI lifecycles.
         MediaStoreScanner.scope = applicationScope

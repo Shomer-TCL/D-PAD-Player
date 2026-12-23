@@ -16,6 +16,21 @@
     android:focusableInTouchMode="false"
     android:background="@android:color/transparent">
 
+    <!-- First child, so it is drawn BEHIND the icon and text: its focus/card fill is opaque. -->
+    <!-- Clickable overlay: covers everything EXCEPT the three-dot menu button.
+         This lets D-pad RIGHT move focus from here into btn_track_menu. -->
+    <FrameLayout
+        android:id="@+id/clickable_item"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:focusable="true"
+        android:focusableInTouchMode="false"
+        android:nextFocusRight="@+id/btn_track_menu"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/btn_track_menu" />
+
     <!-- Left playing indicator bar -->
     <View
         android:id="@+id/playing_indicator"
@@ -100,19 +115,5 @@
         android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
-
-    <!-- Clickable overlay: covers everything EXCEPT the three-dot menu button.
-         This lets D-pad RIGHT move focus from here into btn_track_menu. -->
-    <FrameLayout
-        android:id="@+id/clickable_item"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:focusable="true"
-        android:focusableInTouchMode="false"
-        android:nextFocusRight="@id/btn_track_menu"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toStartOf="@id/btn_track_menu" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

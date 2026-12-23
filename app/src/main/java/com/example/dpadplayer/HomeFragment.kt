@@ -98,19 +98,24 @@ class HomeFragment : Fragment() {
     }
 
     private fun observeViewModel() {
-        viewModel.tracks.observe(viewLifecycleOwner) { tracks ->
-            librarySummary.text = resources.getQuantityString(
-                R.plurals.home_track_count,
-                tracks.size,
-                tracks.size
-            )
-        }
+        viewModel.tracks.observe(viewLifecycleOwner) { showLibrarySummary() }
+        viewModel.isScanning.observe(viewLifecycleOwner) { showLibrarySummary() }
         viewModel.currentIndex.observe(viewLifecycleOwner) { refreshMiniPlayer() }
         viewModel.isPlaying.observe(viewLifecycleOwner)   { playing ->
             miniPlayer.setPlaying(playing)
             refreshMiniPlayer()
         }
         viewModel.position.observe(viewLifecycleOwner)    { pos -> miniPlayer.setPosition(pos) }
+    }
+
+    /** "12 tracks"; while the first scan runs "Looking for music…"; with none "No music found". */
+    private fun showLibrarySummary() {
+        val count = viewModel.tracks.value?.size ?: 0
+        librarySummary.text = when {
+            count > 0 -> resources.getQuantityString(R.plurals.home_track_count, count, count)
+            viewModel.isScanning.value == true -> getString(R.string.home_scanning)
+            else -> getString(R.string.home_no_music)
+        }
     }
 
     private fun refreshMiniPlayer() {

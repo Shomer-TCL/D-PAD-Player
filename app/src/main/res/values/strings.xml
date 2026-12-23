@@ -4,6 +4,9 @@
     <string name="app_title">DPad Player</string>
     <string name="home_title">Your library</string>
     <string name="home_library_hint">Music on this device</string>
+    <string name="home_scanning">Looking for music…</string>
+    <!-- Songs shorter than 30 seconds are not counted as music. -->
+    <string name="home_no_music">No music found</string>
     <plurals name="home_track_count">
         <item quantity="one">%1$d track</item>
         <item quantity="other">%1$d tracks</item>
@@ -69,7 +72,7 @@
 
     <!-- ── Empty / loading / error states ───────────────────────────────── -->
     <string name="empty_title_no_songs">No songs found</string>
-    <string name="empty_body_no_songs">DPAD Music could not find any audio on this device. Add some music, then rescan the library from Settings.</string>
+    <string name="empty_body_no_songs">No music was found on this phone. Songs shorter than 30 seconds are skipped. Add some music, then rescan the library from Settings.</string>
     <string name="empty_title_no_albums">No albums yet</string>
     <string name="empty_body_no_albums">Albums appear here once your library has been scanned.</string>
     <string name="empty_title_no_artists">No artists yet</string>

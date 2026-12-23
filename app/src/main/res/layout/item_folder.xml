@@ -14,6 +14,19 @@
     android:focusableInTouchMode="false"
     android:background="@android:color/transparent">
 
+    <!-- First child, so it is drawn BEHIND the icon and text: its focus/card fill is opaque. -->
+    <!-- Focusable/clickable overlay covering the whole row. -->
+    <FrameLayout
+        android:id="@+id/clickable_item"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:focusable="true"
+        android:focusableInTouchMode="false"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <ImageView
         android:id="@+id/iv_folder_icon"
         android:layout_width="@dimen/item_track_art_size"
@@ -40,17 +53,5 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@id/iv_folder_icon"
         app:layout_constraintTop_toTopOf="parent" />
-
-    <!-- Focusable/clickable overlay covering the whole row. -->
-    <FrameLayout
-        android:id="@+id/clickable_item"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:focusable="true"
-        android:focusableInTouchMode="false"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

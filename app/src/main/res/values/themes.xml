@@ -40,6 +40,14 @@
         <item name="colorOnSurfaceVariant">@color/blue_onSurfaceVariant</item>
     </style>
 
+    <!-- Until the chosen accent is set: only the page. The accent is laid over this one, so anything
+      more here would show through in the accents that do not set it. -->
+    <style name="Theme.DPadPlayer.Start" parent="Theme.DPadPlayer.Base">
+        <item name="android:colorBackground">@color/shomer_page</item>
+        <item name="colorSurface">@color/shomer_page</item>
+        <item name="android:windowLightStatusBar">@bool/shomer_dark_bar_icons</item>
+    </style>
+
     <!-- ── Shomer (default since modern-1) ──────────────────────────────
       The look shared by all Shomer apps. Light: warm cream page and cards, deep blue accent.
       Dark (values-night colors): dark slate page, #161B22 cards, one blue accent. -->
@@ -95,9 +103,8 @@
         <item name="android:buttonBarNeutralButtonStyle">@style/Widget.DPadPlayer.Shomer.DialogButton</item>
         <item name="android:textColorAlertDialogListItem">@color/shomer_text_primary</item>
     </style>
-    <style name="Widget.DPadPlayer.Shomer.DialogButton" parent="android:Widget.Material.Button.Borderless.Colored">
-        <item name="android:background">@drawable/shomer_dialog_button</item>
-        <item name="android:textColor">@color/shomer_button_text</item>
+    <!-- These buttons are made as Material ones too, which color a background of ours with the accent -->
+    <style name="Widget.DPadPlayer.Shomer.DialogButton" parent="Widget.DPadPlayer.Shomer.DialogButtonCompat">
         <item name="android:minWidth">64dp</item>
         <item name="android:minHeight">48dp</item>
     </style>

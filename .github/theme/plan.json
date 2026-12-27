@@ -26,7 +26,8 @@
    "keys": [
     "MENU",
     "sleep 1"
-   ]
+   ],
+   "other": true
   },
   {
    "name": "04-new-playlist",
@@ -172,7 +173,8 @@
    "keys": [
     "MENU",
     "sleep 1"
-   ]
+   ],
+   "other": true
   },
   {
    "name": "23-sleep-timer",
@@ -253,8 +255,21 @@
    ]
   },
   {
+   "name": "29b-theme-cancel",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "sleep 1"
+   ]
+  },
+  {
    "name": "30-theme-light",
    "keys": [
+    "BACK",
+    "sleep 1",
+    "DPAD_CENTER",
+    "sleep 1",
     "DPAD_DOWN",
     "DPAD_CENTER",
     "sleep 3"
@@ -325,6 +340,16 @@
     "sleep 3",
     "BACK",
     "sleep 2"
+   ]
+  },
+  {
+   "name": "36-accent-blue-songs",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 2",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "sleep 1"
    ]
   }
  ]

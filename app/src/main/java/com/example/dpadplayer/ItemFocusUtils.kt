@@ -71,6 +71,8 @@ fun applyItemFocusBackground(view: View) {
         // focused + playing: focus remains dominant over the now-playing state
         addState(intArrayOf(android.R.attr.state_selected, android.R.attr.state_activated), focusDrawable)
         addState(intArrayOf(android.R.attr.state_selected), focusDrawable)
+        // A row that was drawn anew while it had the focus is not marked selected.
+        addState(intArrayOf(android.R.attr.state_focused), focusDrawable)
         addState(intArrayOf(android.R.attr.state_activated), activeDrawable)
         addState(intArrayOf(), if (card != null) android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -94,7 +96,8 @@ fun applyMiniPlayerFocusBackground(view: View) {
     val primary = resolveColor(view.context, com.google.android.material.R.attr.colorPrimary)
     val onSurface = resolveColor(view.context, com.google.android.material.R.attr.colorOnSurface)
 
-    val focusFill = Color.argb(0x1E, Color.red(primary), Color.green(primary), Color.blue(primary))
+    val focusFill = themeColorOrNull(view.context, R.attr.shomerFocusFill)
+        ?: Color.argb(0x1E, Color.red(primary), Color.green(primary), Color.blue(primary))
     val activeFill = Color.argb(0x10, Color.red(primary), Color.green(primary), Color.blue(primary))
     val focusOuterStroke = Color.argb(0xFF, Color.red(onSurface), Color.green(onSurface), Color.blue(onSurface))
     val focusInnerStroke = Color.argb(0xFF, Color.red(primary), Color.green(primary), Color.blue(primary))
@@ -208,7 +211,11 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
     val focusFill = ColorStateList.valueOf(
         shomerFill ?: Color.argb(0x36, Color.red(primary), Color.green(primary), Color.blue(primary))
     )
-    val defaultTintAlpha = Color.alpha(defaultBackgroundTint?.defaultColor ?: Color.TRANSPARENT)
+    // The color of the working button: the list's default is the one for a disabled button.
+    val defaultTintAlpha = Color.alpha(
+        defaultBackgroundTint?.getColorForState(intArrayOf(android.R.attr.state_enabled), Color.TRANSPARENT)
+            ?: Color.TRANSPARENT
+    )
     // Shomer: an accent ring, except on a button that is itself filled with the accent.
     val accentRing = shomerFill != null && defaultTintAlpha <= 0x20
     val focusStroke = ColorStateList.valueOf(if (accentRing) primary else onSurface)

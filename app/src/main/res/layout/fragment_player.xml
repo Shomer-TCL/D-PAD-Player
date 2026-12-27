@@ -41,6 +41,7 @@
             android:layout_weight="1"
             android:text=""
             android:textAppearance="?attr/textAppearanceLabelMedium"
+            android:textColor="?attr/colorOnSurface"
             android:gravity="center"
             android:singleLine="true"
             android:ellipsize="end" />
@@ -159,6 +160,7 @@
                 android:layout_height="wrap_content"
                 android:text="0:00"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="?attr/colorOnSurface"
                 android:gravity="start" />
 
             <SeekBar
@@ -177,6 +179,7 @@
                 android:layout_height="wrap_content"
                 android:text="0:00"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="?attr/colorOnSurface"
                 android:gravity="end" />
         </LinearLayout>
 

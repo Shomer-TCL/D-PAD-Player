@@ -142,12 +142,14 @@
    "keys": [
     "DPAD_RIGHT",
     "sleep 2",
-    "DPAD_DOWN"
+    "DPAD_DOWN",
+    "sleep 1"
    ]
   },
   {
    "name": "19-mini-player",
    "keys": [
+    "DPAD_DOWN",
     "DPAD_DOWN",
     "DPAD_DOWN",
     "DPAD_DOWN",
@@ -362,12 +364,16 @@
   {
    "name": "38-playlist-kept",
    "keys": [
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_DOWN",
     "DPAD_DOWN",
     "DPAD_DOWN",
     "DPAD_DOWN",
     "sleep 1",
     "DPAD_CENTER",
-    "sleep 2"
+    "sleep 3"
    ]
   }
  ]

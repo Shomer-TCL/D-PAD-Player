@@ -156,7 +156,9 @@
 
             <TextView
                 android:id="@+id/tv_position"
-                android:layout_width="42dp"
+                android:layout_width="wrap_content"
+                android:minWidth="42dp"
+                android:maxLines="1"
                 android:layout_height="wrap_content"
                 android:text="0:00"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
@@ -175,7 +177,9 @@
 
             <TextView
                 android:id="@+id/tv_duration"
-                android:layout_width="42dp"
+                android:layout_width="wrap_content"
+                android:minWidth="42dp"
+                android:maxLines="1"
                 android:layout_height="wrap_content"
                 android:text="0:00"
                 android:textAppearance="?attr/textAppearanceLabelSmall"

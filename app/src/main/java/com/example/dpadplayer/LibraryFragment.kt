@@ -1,6 +1,7 @@
 package com.example.dpadplayer
 
 import com.example.dpadplayer.dpad.TabKeys
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -72,6 +73,13 @@ class LibraryFragment : Fragment() {
         // ViewPager must not steal focus directly, but it acts as a group
         viewPager.isFocusable = true
         viewPager.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        // The focus belongs on a row: on the pager itself it would tint the whole list.
+        listOfNotNull(viewPager, viewPager.getChildAt(0)).forEach { holder ->
+            if (Build.VERSION.SDK_INT >= 26) holder.defaultFocusHighlightEnabled = false
+            holder.setOnFocusChangeListener { focused, hasFocus ->
+                if (hasFocus) focused.post { if (focused.isFocused) requestFocusForTab(viewPager.currentItem) }
+            }
+        }
         viewPager.registerOnPageChangeCallback(object: androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 super.onPageSelected(position)

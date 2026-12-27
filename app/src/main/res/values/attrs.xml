@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Set by the Shomer look only; the other accents draw rows and focus from their own colors. -->
+    <attr name="shomerCard" format="color" />
+    <attr name="shomerFocusFill" format="color" />
+    <attr name="shomerFocusOuter" format="color" />
+    <!-- Words of the focused row. -->
+    <attr name="rowFocusText" format="color" />
+    <attr name="rowFocusSub" format="color" />
+    <attr name="rowFocusAccent" format="color" />
+</resources>

@@ -1,5 +1,6 @@
 package com.example.dpadplayer
 
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -184,6 +185,23 @@ class SettingsFragment : PreferenceFragmentCompat() {
             "small" -> 0.9f
             "large" -> 1.15f
             else -> 1.0f
+        }
+
+        /**
+         * The chosen theme. Versions before there was a followed default wrote Dark with the Shomer
+         * accent by themselves, so that pair is nobody's choice and becomes Follow system once.
+         */
+        fun savedTheme(prefs: SharedPreferences): String {
+            if (!prefs.getBoolean("theme_follows_system", false)) {
+                val edit = prefs.edit().putBoolean("theme_follows_system", true)
+                if (!prefs.getBoolean("shomer_modern_applied", false)) {
+                    edit.putString("accent", "shomer").putBoolean("shomer_modern_applied", true).remove("theme")
+                } else if (prefs.getString("theme", "dark") == "dark" && prefs.getString("accent", "shomer") == "shomer") {
+                    edit.remove("theme")
+                }
+                edit.apply()
+            }
+            return prefs.getString("theme", "system") ?: "system"
         }
 
         fun applyTheme(value: String) {

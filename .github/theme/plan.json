@@ -1,0 +1,331 @@
+{
+ "setup": [
+  "pm grant com.shomer.music android.permission.READ_EXTERNAL_STORAGE"
+ ],
+ "screens": [
+  {
+   "name": "01-home",
+   "start": "am force-stop com.shomer.music; pm clear com.shomer.music; pm grant com.shomer.music android.permission.READ_EXTERNAL_STORAGE; am start -W -n com.shomer.music/com.example.dpadplayer.MainActivity",
+   "keys": [
+    "sleep 3",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "02-songs",
+   "keys": [
+    "DPAD_UP",
+    "DPAD_CENTER",
+    "sleep 3",
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "03-song-menu",
+   "keys": [
+    "MENU",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "04-new-playlist",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "05-name-typed",
+   "keys": [
+    "sh:input text Road",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "06-name-typed-switched",
+   "keys": [
+    "sh:if cmd uimode night | grep -q yes; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 2",
+    "sh:input text Trip",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "07-create-focused",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_RIGHT",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "08-created-switched",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "09-switched-back",
+   "keys": [
+    "sh:if cmd uimode night | grep -q yes; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "10-add-to-playlist",
+   "keys": [
+    "MENU",
+    "sleep 1",
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "11-add-list-lower",
+   "keys": [
+    "DPAD_DOWN",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "12-playing",
+   "keys": [
+    "BACK",
+    "sleep 4",
+    "DPAD_CENTER",
+    "sleep 3",
+    "sh:dumpsys media_session | grep -E 'state=PlaybackState' | head -2 >> /sdcard/play.txt"
+   ]
+  },
+  {
+   "name": "13-playing-switched",
+   "keys": [
+    "sh:if cmd uimode night | grep -q yes; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 4",
+    "sh:dumpsys media_session | grep -E 'state=PlaybackState' | head -2 >> /sdcard/play.txt"
+   ]
+  },
+  {
+   "name": "14-playing-back",
+   "keys": [
+    "sh:if cmd uimode night | grep -q yes; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 4",
+    "sh:dumpsys media_session | grep -E 'state=PlaybackState' | head -2 >> /sdcard/play.txt"
+   ]
+  },
+  {
+   "name": "15-albums",
+   "keys": [
+    "DPAD_RIGHT",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "16-artists",
+   "keys": [
+    "DPAD_RIGHT",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "17-genres",
+   "keys": [
+    "DPAD_RIGHT",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "18-playlists",
+   "keys": [
+    "DPAD_RIGHT",
+    "sleep 2",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "19-mini-player",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "20-player",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "21-player-seek",
+   "keys": [
+    "DPAD_UP",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "22-player-menu",
+   "keys": [
+    "MENU",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "23-sleep-timer",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "24-speed",
+   "keys": [
+    "BACK",
+    "MENU",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "25-queue",
+   "keys": [
+    "BACK",
+    "MENU",
+    "DPAD_CENTER",
+    "sleep 2",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "26-search",
+   "keys": [
+    "BACK",
+    "BACK",
+    "sleep 2",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_RIGHT",
+    "DPAD_CENTER",
+    "sleep 1",
+    "sh:input text zzz",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "27-no-results",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_RIGHT",
+    "DPAD_RIGHT",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "28-settings",
+   "start": "am force-stop com.shomer.music; am start -W -n com.shomer.music/com.example.dpadplayer.MainActivity",
+   "keys": [
+    "sleep 3",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "29-theme-popup",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "30-theme-light",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "31-theme-dark",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "32-theme-system",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_CENTER",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "33-accent-popup",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "34-settings-lower",
+   "keys": [
+    "BACK",
+    "sleep 1",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "35-accent-blue",
+   "start": "am force-stop com.shomer.music; am start -W -n com.shomer.music/com.example.dpadplayer.MainActivity",
+   "keys": [
+    "sleep 3",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 2",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 1",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 3",
+    "BACK",
+    "sleep 2"
+   ]
+  }
+ ]
+}

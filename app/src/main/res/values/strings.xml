@@ -164,13 +164,13 @@
     <!-- Theme preference -->
     <string-array name="pref_theme_labels">
         <item>Follow system</item>
-        <item>Dark</item>
-        <item>Light</item>
+        <item>Shomer Light</item>
+        <item>Shomer Dark</item>
     </string-array>
     <string-array name="pref_theme_values">
         <item>system</item>
-        <item>dark</item>
         <item>light</item>
+        <item>dark</item>
     </string-array>
 
     <!-- App-wide text and control size -->

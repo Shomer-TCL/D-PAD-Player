@@ -45,8 +45,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val configuration = Configuration(newBase.resources.configuration).apply {
-            densityDpi = (densityDpi * scale).roundToInt().coerceAtLeast(120)
+        // Only the size is set here: a copy of everything would also pin light or dark.
+        val configuration = Configuration().apply {
+            densityDpi = (newBase.resources.configuration.densityDpi * scale).roundToInt().coerceAtLeast(120)
         }
         super.attachBaseContext(newBase.createConfigurationContext(configuration))
     }
@@ -115,16 +116,13 @@ class MainActivity : AppCompatActivity() {
 
         // Apply saved accent + night mode before inflating
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        // Shomer modern look (modern-1): switch every install once to the Shomer
-        // palette (dark); other themes and accents stay pickable in Settings.
-        if (!prefs.getBoolean("shomer_modern_applied", false)) {
-            prefs.edit().putString("theme", "dark").putString("accent", "shomer")
-                .putBoolean("shomer_modern_applied", true).apply()
-        }
-        SettingsFragment.applyTheme(prefs.getString("theme", "dark") ?: "dark")
+        SettingsFragment.applyTheme(SettingsFragment.savedTheme(prefs))
         setTheme(SettingsFragment.accentThemeRes(prefs.getString("accent", "shomer") ?: "shomer"))
 
+        drawnNight = isNight()
+
         setContentView(R.layout.activity_main)
+        PlaceKeeper.restore(this, savedInstanceState)
 
         // Show HomeFragment as the root screen
         if (savedInstanceState == null) {
@@ -134,6 +132,36 @@ class MainActivity : AppCompatActivity() {
         }
 
         checkPermissionsAndLoad()
+    }
+
+    // ── Light / dark while open (configChanges="uiMode") ───────────────────────
+
+    private var drawnNight = false
+    private var redrawing = false
+
+    private fun isNight() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        Configuration.UI_MODE_NIGHT_YES
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        redrawIfLookChanged()
+    }
+
+    /**
+     * Rebuilds the screens in the new look, at the same place; the music plays on in its service.
+     * With a dialog or menu on top (it has the window focus) this waits until that is closed, so
+     * nothing typed or being chosen in it is lost.
+     */
+    private fun redrawIfLookChanged() {
+        if (redrawing || isFinishing || drawnNight == isNight() || !hasWindowFocus()) return
+        redrawing = true
+        // Posted: a choice just made in the closing dialog is handled first.
+        window.decorView.post { recreate() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (redrawing) PlaceKeeper.save(this, outState)
     }
 
     override fun onStart() {
@@ -257,6 +285,7 @@ class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) pendingBackPress = pendingBackPress?.copy(entryId = null)
+        else redrawIfLookChanged()
     }
 
     private fun handleStackBack(event: KeyEvent): Boolean {
@@ -282,7 +311,12 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    /** When a key was last pressed, on the uptime clock. */
+    var lastKeyAt = 0L
+        private set
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        lastKeyAt = event.eventTime
         // Own both halves of a physical Back press when navigating the app stack.
         if (event.keyCode == KeyEvent.KEYCODE_BACK && handleStackBack(event)) return true
         // Left soft key / Menu: open the focused row's menu, else the page menu.

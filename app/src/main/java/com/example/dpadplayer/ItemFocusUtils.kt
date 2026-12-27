@@ -10,6 +10,8 @@ import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import com.example.dpadplayer.dpad.DpadKeys
 import com.example.dpadplayer.dpad.OkHoldTracker
 import com.google.android.material.button.MaterialButton
@@ -28,14 +30,14 @@ fun applyItemFocusBackground(view: View) {
     val primary = resolveColor(view.context, com.google.android.material.R.attr.colorPrimary)
     val onSurface = resolveColor(view.context, com.google.android.material.R.attr.colorOnSurface)
 
-    // Shomer modern look (modern-1): rows sit on rounded #161B22 cards and focus gets a
-    // lighter blue fill; only with the Shomer accent (its page is #0B0E13).
-    val shomer = resolveColor(view.context, android.R.attr.colorBackground) == 0xFF0B0E13.toInt()
+    // Shomer look: rows sit on rounded cards and focus gets a blue fill; the other accents have no card.
+    val card = themeColorOrNull(view.context, R.attr.shomerCard)
     // Keep fill light so overlay-based focus targets do not hide underlying titles.
-    val focusFill = if (shomer) 0xFF1E2A3C.toInt()
-        else Color.argb(0x16, Color.red(primary), Color.green(primary), Color.blue(primary))
+    val focusFill = themeColorOrNull(view.context, R.attr.shomerFocusFill)
+        ?: Color.argb(0x16, Color.red(primary), Color.green(primary), Color.blue(primary))
     val activeFill = Color.argb(0x12, Color.red(primary), Color.green(primary), Color.blue(primary))
-    val focusOuterStroke = Color.argb(0xD9, Color.red(onSurface), Color.green(onSurface), Color.blue(onSurface))
+    val focusOuterStroke = themeColorOrNull(view.context, R.attr.shomerFocusOuter)
+        ?: Color.argb(0xD9, Color.red(onSurface), Color.green(onSurface), Color.blue(onSurface))
     val focusInnerStroke = Color.argb(0xFF, Color.red(primary), Color.green(primary), Color.blue(primary))
     val activeStroke = Color.argb(0xB3, Color.red(primary), Color.green(primary), Color.blue(primary))
 
@@ -70,10 +72,10 @@ fun applyItemFocusBackground(view: View) {
         addState(intArrayOf(android.R.attr.state_selected, android.R.attr.state_activated), focusDrawable)
         addState(intArrayOf(android.R.attr.state_selected), focusDrawable)
         addState(intArrayOf(android.R.attr.state_activated), activeDrawable)
-        addState(intArrayOf(), if (shomer) android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+        addState(intArrayOf(), if (card != null) android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(view.context, 10f)
-            setColor(0xFF161B22.toInt())
+            setColor(card)
         }, 0, dp(view.context, 2f).toInt(), 0, dp(view.context, 2f).toInt()) else ColorDrawable(Color.TRANSPARENT))
     }
 
@@ -148,7 +150,8 @@ fun applyTopBarTabFocusBackground(view: View) {
     val primary = resolveColor(view.context, com.google.android.material.R.attr.colorPrimary)
 
     val selectedFill = Color.argb(0x14, Color.red(primary), Color.green(primary), Color.blue(primary))
-    val focusFill = Color.argb(0x24, Color.red(primary), Color.green(primary), Color.blue(primary))
+    val focusFill = themeColorOrNull(view.context, R.attr.shomerFocusFill)
+        ?: Color.argb(0x24, Color.red(primary), Color.green(primary), Color.blue(primary))
     val focusOuterStroke = Color.argb(0xF2, Color.red(primary), Color.green(primary), Color.blue(primary))
     val focusInnerStroke = Color.argb(0x99, Color.red(primary), Color.green(primary), Color.blue(primary))
 
@@ -201,12 +204,15 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
     val defaultStrokeWidth = button.strokeWidth
     val defaultScaleX = button.scaleX
     val defaultScaleY = button.scaleY
+    val shomerFill = themeColorOrNull(context, R.attr.shomerFocusFill)
     val focusFill = ColorStateList.valueOf(
-        Color.argb(0x36, Color.red(primary), Color.green(primary), Color.blue(primary))
+        shomerFill ?: Color.argb(0x36, Color.red(primary), Color.green(primary), Color.blue(primary))
     )
-    val focusStroke = ColorStateList.valueOf(onSurface)
-    val focusStrokeWidth = maxOf(defaultStrokeWidth, dp(context, 3f).toInt())
     val defaultTintAlpha = Color.alpha(defaultBackgroundTint?.defaultColor ?: Color.TRANSPARENT)
+    // Shomer: an accent ring, except on a button that is itself filled with the accent.
+    val accentRing = shomerFill != null && defaultTintAlpha <= 0x20
+    val focusStroke = ColorStateList.valueOf(if (accentRing) primary else onSurface)
+    val focusStrokeWidth = maxOf(defaultStrokeWidth, dp(context, if (accentRing) 2f else 3f).toInt())
 
     return { _, hasFocus ->
         if (hasFocus) {
@@ -232,6 +238,25 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
 
 private fun dp(context: Context, value: Float): Float =
     value * context.resources.displayMetrics.density
+
+/** The color of a theme attribute, or null in a theme that does not set it. */
+fun themeColorOrNull(context: Context, attrRes: Int): Int? {
+    val tv = TypedValue()
+    if (!context.theme.resolveAttribute(attrRes, tv, true)) return null
+    return if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) tv.data else null
+}
+
+/** Rows whose focus lands on a layer beside their words: the words take the focus color with it. */
+fun markRowTexts(focusLayer: View, focused: Boolean) {
+    if (focusLayer.id != R.id.clickable_item) return
+    val row = focusLayer.parent as? ViewGroup ?: return
+    for (i in 0 until row.childCount) {
+        val child = row.getChildAt(i)
+        if (child is ViewGroup && child !== focusLayer || child is TextView && child !is android.widget.Button) {
+            child.isSelected = focused
+        }
+    }
+}
 
 /**
  * Resolves a theme color attribute to an ARGB int.
@@ -261,6 +286,7 @@ fun View.setupDpadItem(
     setOnFocusChangeListener { v, hasFocus ->
         if (!hasFocus) okTracker.reset()
         v.isSelected = hasFocus
+        markRowTexts(v, hasFocus)
         onFocusChanged?.invoke(v, hasFocus)
     }
     // OK acts on key-up; holding OK runs the view's long-click (row menu) once.

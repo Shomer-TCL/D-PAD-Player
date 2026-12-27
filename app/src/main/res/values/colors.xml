@@ -3,6 +3,25 @@
     <!-- Shared with DPAD Messaging colorPrimary for a consistent app-family identity. -->
     <color name="launcher_background">#1A73E8</color>
 
+    <!-- Shomer (default): the warm cream page of all Shomer apps; the dark one is in values-night. -->
+    <color name="shomer_page">#F3ECDD</color>
+    <color name="shomer_card">#FBF6EA</color>
+    <color name="shomer_line">#DDD3BE</color>
+    <color name="shomer_field">#EDE4D1</color>
+    <color name="shomer_text">#1C222B</color>
+    <color name="shomer_sub">#39424F</color>
+    <color name="shomer_dim">#565E6B</color>
+    <color name="shomer_hint">#656C78</color>
+    <color name="shomer_accent">#1F5FBF</color>
+    <color name="shomer_accent_dark">#174A96</color>
+    <color name="shomer_ripple">#4D1F5FBF</color>
+    <color name="shomer_focus_fill">#BDD3EE</color>
+    <color name="shomer_focus_text">#0A2540</color>
+    <color name="shomer_focus_outer">#00000000</color>
+    <color name="shomer_error">#B3261E</color>
+    <color name="shomer_on_error">#FFFFFF</color>
+    <bool name="shomer_dark_bar_icons">true</bool>
+
     <!-- Default (light-mode) accent palettes. Keep in sync with values-night for consistency. -->
     <!-- Deep Purple (default) -->
     <color name="deep_purple_primary">#5E35B1</color>
@@ -94,12 +113,12 @@
     <color name="grey_secondary">#BDBDBD</color>
     <color name="grey_secondaryVariant">#474746</color>
 
-    <!-- Retro -->
+    <!-- Retro: always dark, the same in values-night -->
     <color name="retro_primary">#00E676</color>
     <color name="retro_onPrimary">#000000</color>
-    <color name="retro_surface">#FFFFFF</color>
+    <color name="retro_surface">#0A0A0A</color>
     <color name="retro_onSurface">#00E676</color>
-    <color name="retro_surfaceVariant">#F0FFF4</color>
+    <color name="retro_surfaceVariant">#1A1A1A</color>
     <color name="retro_onSurfaceVariant">#00B248</color>
     <color name="retro_secondary">#00B248</color>
     <color name="retro_secondaryVariant">#004D20</color>

@@ -1,9 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Night mode overrides -->
+    <!-- Night mode overrides. A style here replaces the one in values/ whole: keep every item. -->
     <style name="Theme.DPadPlayer.Base" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <!-- Error -->
+        <item name="colorError">#CF6679</item>
+        <item name="colorOnError">#000000</item>
+
+        <!-- Status / nav bar -->
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <!-- Ensure status and navigation bar icons are light in dark mode -->
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+
+        <!-- No title bar -->
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+
+        <!-- Words of the focused row: unchanged, except in the Shomer look -->
+        <item name="rowFocusText">?attr/colorOnSurface</item>
+        <item name="rowFocusSub">?attr/colorOnSurfaceVariant</item>
+        <item name="rowFocusAccent">?attr/colorPrimary</item>
     </style>
 </resources>

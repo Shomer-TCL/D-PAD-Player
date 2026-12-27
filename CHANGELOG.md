@@ -2,7 +2,7 @@
 
 ## 0.1.2
 
-- Music follows the phone's light or dark setting. Settings, Theme also has Shomer Light, a warm cream look, and Shomer Dark.
+- Music follows the phone's light or dark setting. Settings, Theme also has Shomer Light, a light bluish white look, and Shomer Dark.
 - The music plays on, and your place in a list is kept, when the look changes.
 - Dialogs, menus and text boxes show plainly what is focused.
 - The Retro color is dark everywhere again, so its words can be read.

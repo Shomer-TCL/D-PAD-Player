@@ -1,10 +1,12 @@
 package com.example.dpadplayer
 
 import android.content.SharedPreferences
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.fragment.app.activityViewModels
 import androidx.preference.ListPreference
@@ -129,13 +131,32 @@ class SettingsFragment : PreferenceFragmentCompat() {
             configurePreferenceFocus(listView.getChildAt(index))
         }
 
+        listView.viewTreeObserver.addOnPreDrawListener(keepRowBackgrounds)
+
         listView.post { focusFirstPreference() }
+    }
+
+    override fun onDestroyView() {
+        listView.viewTreeObserver.removeOnPreDrawListener(keepRowBackgrounds)
+        super.onDestroyView()
+    }
+
+    /** The preference library puts a row's first background back when its value changes, and the focus with it. */
+    private val keepRowBackgrounds = ViewTreeObserver.OnPreDrawListener {
+        val list = listView
+        for (index in 0 until list.childCount) {
+            val row = list.getChildAt(index)
+            val own = row.getTag(R.id.settings_row_background) as? Drawable ?: continue
+            if (row.background !== own) row.background = own
+        }
+        true
     }
 
     private fun configurePreferenceFocus(row: View) {
         row.isFocusable = true
         row.isFocusableInTouchMode = false
         applyItemFocusBackground(row)
+        row.setTag(R.id.settings_row_background, row.background)
         val okTracker = OkHoldTracker()
         row.setOnFocusChangeListener { focusedView, hasFocus ->
             if (!hasFocus) okTracker.reset()

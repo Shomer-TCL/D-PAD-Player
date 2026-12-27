@@ -49,7 +49,7 @@
     </style>
 
     <!-- ── Shomer (default since modern-1) ──────────────────────────────
-      The look shared by all Shomer apps. Light: warm cream page and cards, deep blue accent.
+      The look shared by all Shomer apps. Light: light bluish white page and cards, deep blue accent.
       Dark (values-night colors): dark slate page, #161B22 cards, one blue accent. -->
     <style name="Theme.DPadPlayer.Shomer" parent="Theme.DPadPlayer.Base">
         <item name="colorPrimary">@color/shomer_accent</item>

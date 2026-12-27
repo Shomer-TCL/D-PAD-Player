@@ -20,6 +20,22 @@
     android:focusableInTouchMode="false"
     android:clickable="false">
 
+    <!-- First child, so its focus fill is drawn BEHIND the art and the words. Single focus stop that
+         opens the full player, so the bar doesn't read as three separate
+         unlabeled controls. -->
+    <View
+        android:id="@+id/mini_open_player"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:focusableInTouchMode="false"
+        android:nextFocusRight="@id/mini_btn_play"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@+id/mini_progress"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/mini_btn_play" />
+
     <ImageView
         android:id="@+id/mini_art"
         android:layout_width="52dp"
@@ -122,21 +138,5 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
-
-    <!-- Transparent focusable overlay over art+text. Single focus stop that
-         opens the full player, so the bar doesn't read as three separate
-         unlabeled controls. -->
-    <View
-        android:id="@+id/mini_open_player"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:focusableInTouchMode="false"
-        android:nextFocusRight="@id/mini_btn_play"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toTopOf="@+id/mini_progress"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toStartOf="@+id/mini_btn_play" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

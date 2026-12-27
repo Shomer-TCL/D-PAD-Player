@@ -12,6 +12,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import com.example.dpadplayer.dpad.DpadKeys
 import com.example.dpadplayer.dpad.OkHoldTracker
 import com.google.android.material.button.MaterialButton
@@ -81,9 +82,8 @@ fun applyItemFocusBackground(view: View) {
         }, 0, dp(view.context, 2f).toInt(), 0, dp(view.context, 2f).toInt()) else ColorDrawable(Color.TRANSPARENT))
     }
 
-    val rippleColor = resolveColor(view.context, android.R.attr.colorControlHighlight)
     val ripple = RippleDrawable(
-        ColorStateList.valueOf(rippleColor),
+        itemRipple(view.context),
         stateDrawable,
         null
     )
@@ -136,9 +136,8 @@ fun applyMiniPlayerFocusBackground(view: View) {
         addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
     }
 
-    val rippleColor = resolveColor(view.context, android.R.attr.colorControlHighlight)
     view.background = RippleDrawable(
-        ColorStateList.valueOf(rippleColor),
+        itemRipple(view.context),
         stateDrawable,
         null
     )
@@ -190,9 +189,9 @@ fun applyTopBarTabFocusBackground(view: View) {
         addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
     }
 
-    val rippleColor = Color.argb(0x33, Color.red(primary), Color.green(primary), Color.blue(primary))
     view.background = RippleDrawable(
-        ColorStateList.valueOf(rippleColor),
+        if (themeColorOrNull(view.context, R.attr.shomerFocusFill) != null) itemRipple(view.context)
+        else ColorStateList.valueOf(Color.argb(0x33, Color.red(primary), Color.green(primary), Color.blue(primary))),
         stateDrawable,
         null
     )
@@ -221,7 +220,26 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
     val focusStroke = ColorStateList.valueOf(if (accentRing) primary else onSurface)
     val focusStrokeWidth = maxOf(defaultStrokeWidth, dp(context, if (accentRing) 2f else 3f).toInt())
 
+    // Its words and icon take the focus color, as on a row.
+    val focusText = if (accentRing) themeColorOrNull(context, R.attr.rowFocusText) else null
+    val defaultTextColors = button.textColors
+    val defaultIconTint = button.iconTint
+    if (shomerFill != null && !accentRing) {
+        // The usual ripple makes a focused filled button so pale that its white icon is hard to see.
+        val pressed = button.rippleColor?.getColorForState(
+            intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed), Color.TRANSPARENT
+        ) ?: Color.TRANSPARENT
+        button.rippleColor = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+            intArrayOf(pressed, Color.TRANSPARENT)
+        )
+    }
+
     return { _, hasFocus ->
+        if (focusText != null) {
+            button.setTextColor(if (hasFocus) ColorStateList.valueOf(focusText) else defaultTextColors)
+            button.iconTint = if (hasFocus) ColorStateList.valueOf(focusText) else defaultIconTint
+        }
         if (hasFocus) {
             if (defaultTintAlpha <= 0x20) {
                 button.backgroundTintList = focusFill
@@ -242,6 +260,14 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
         button.invalidate()
     }
 }
+
+/** The ripple of a focusable item. In the Shomer look it leaves the focus fill's own color as it is. */
+private fun itemRipple(context: Context): ColorStateList =
+    if (themeColorOrNull(context, R.attr.shomerFocusFill) != null) {
+        AppCompatResources.getColorStateList(context, R.color.shomer_item_ripple)
+    } else {
+        ColorStateList.valueOf(resolveColor(context, android.R.attr.colorControlHighlight))
+    }
 
 private fun dp(context: Context, value: Float): Float =
     value * context.resources.displayMetrics.density

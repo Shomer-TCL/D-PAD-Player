@@ -18,6 +18,7 @@
     <color name="shomer_accent">#3D8BFF</color>
     <color name="shomer_accent_dark">#24426E</color>
     <color name="shomer_ripple">#4D3D8BFF</color>
+    <color name="shomer_ripple_rest">#4D3D8BFF</color>
     <color name="shomer_focus_fill">#1E2A3C</color>
     <color name="shomer_focus_text">#FFFFFF</color>
     <color name="shomer_focus_outer">#D9F2F4F7</color>

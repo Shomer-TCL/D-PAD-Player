@@ -2,6 +2,7 @@ package com.example.dpadplayer
 
 import com.example.dpadplayer.dpad.DpadKeys
 import com.example.dpadplayer.dpad.OkHoldTracker
+import android.content.res.ColorStateList
 import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageView
@@ -52,7 +53,16 @@ class MiniPlayerBinder(
         // Art + text are one focus stop that opens the full player.
         applyMiniPlayerFocusBackground(openPlayer)
         openPlayer.setOnClickListener { activity.openPlayer() }
-        openPlayer.setupDpadItem { activity.openPlayer() }
+        // The title is always "selected" (it scrolls), so its color cannot come from a state list.
+        val focusText = themeColorOrNull(root.context, R.attr.rowFocusText)
+        val titleColors = title.textColors
+        val artistColors = artist.textColors
+        openPlayer.setupDpadItem(onFocusChanged = { _, hasFocus ->
+            if (focusText != null) {
+                title.setTextColor(if (hasFocus) ColorStateList.valueOf(focusText) else titleColors)
+                artist.setTextColor(if (hasFocus) ColorStateList.valueOf(focusText) else artistColors)
+            }
+        }) { activity.openPlayer() }
 
         applyMiniPlayerFocusBackground(btnPlay)
         btnPlay.setOnClickListener { activity.togglePlayPause() }

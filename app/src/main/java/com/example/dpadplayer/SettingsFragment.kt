@@ -131,25 +131,32 @@ class SettingsFragment : PreferenceFragmentCompat() {
             configurePreferenceFocus(listView.getChildAt(index))
         }
 
-        listView.viewTreeObserver.addOnPreDrawListener(keepRowBackgrounds)
+        keepRowBackgrounds(listView)
 
         listView.post { focusFirstPreference() }
     }
 
-    override fun onDestroyView() {
-        listView.viewTreeObserver.removeOnPreDrawListener(keepRowBackgrounds)
-        super.onDestroyView()
-    }
-
     /** The preference library puts a row's first background back when its value changes, and the focus with it. */
-    private val keepRowBackgrounds = ViewTreeObserver.OnPreDrawListener {
-        val list = listView
-        for (index in 0 until list.childCount) {
-            val row = list.getChildAt(index)
-            val own = row.getTag(R.id.settings_row_background) as? Drawable ?: continue
-            if (row.background !== own) row.background = own
+    private fun keepRowBackgrounds(list: RecyclerView) {
+        val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+            for (index in 0 until list.childCount) {
+                val row = list.getChildAt(index)
+                val own = row.getTag(R.id.settings_row_background) as? Drawable ?: continue
+                if (row.background !== own) row.background = own
+            }
+            true
         }
-        true
+        // The window has the observer only while the list is attached, so it is added and removed there.
+        list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(attached: View) {
+                attached.viewTreeObserver.addOnPreDrawListener(beforeDraw)
+            }
+
+            override fun onViewDetachedFromWindow(detached: View) {
+                detached.viewTreeObserver.removeOnPreDrawListener(beforeDraw)
+            }
+        })
+        if (list.isAttachedToWindow) list.viewTreeObserver.addOnPreDrawListener(beforeDraw)
     }
 
     private fun configurePreferenceFocus(row: View) {

@@ -235,6 +235,8 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
         )
     }
 
+    if (accentRing) button.rippleColor = itemRipple(context)
+
     return { _, hasFocus ->
         if (focusText != null) {
             button.setTextColor(if (hasFocus) ColorStateList.valueOf(focusText) else defaultTextColors)

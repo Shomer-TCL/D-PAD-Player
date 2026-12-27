@@ -351,6 +351,24 @@
     "DPAD_DOWN",
     "sleep 1"
    ]
+  },
+  {
+   "name": "37-home-again",
+   "keys": [
+    "BACK",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "38-playlist-kept",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "sleep 1",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
   }
  ]
 }

@@ -14,6 +14,7 @@ import com.example.dpadplayer.db.PlayStatEntity
 import com.example.dpadplayer.playback.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -289,8 +290,11 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Playlist operations ───────────────────────────────────────────────────
 
+    // A change of light or dark can rebuild the screen that asked for it: a save begun is finished all the same.
+    private val savingContext = Dispatchers.IO + NonCancellable
+
     suspend fun createPlaylist(name: String, tracks: List<Track> = emptyList()): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(savingContext) {
             try {
                 db.playlistDao().createWithTracks(name, tracks.map { it.id })
                 true
@@ -302,13 +306,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     suspend fun renamePlaylist(playlistId: Long, newName: String): Boolean =
-        withContext(Dispatchers.IO) { db.playlistDao().renamePlaylist(playlistId, newName) == 1 }
+        withContext(savingContext) { db.playlistDao().renamePlaylist(playlistId, newName) == 1 }
 
     suspend fun deletePlaylist(playlistId: Long): Boolean =
-        withContext(Dispatchers.IO) { db.playlistDao().deletePlaylist(playlistId) == 1 }
+        withContext(savingContext) { db.playlistDao().deletePlaylist(playlistId) == 1 }
 
     suspend fun addTracksToPlaylist(playlistId: Long, newTracks: List<Track>): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(savingContext) {
             try {
                 db.playlistDao().appendTracks(playlistId, newTracks.map { it.id })
             } catch (cancelled: CancellationException) {
@@ -323,15 +327,17 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun rewritePlaylist(playlistId: Long, expectedRows: List<Long>, newTracks: List<Track>): Boolean {
         if (newTracks.isEmpty()) return false
-        return db.playlistDao().replaceSongs(playlistId, expectedRows, newTracks.mapIndexed { i, t ->
-            PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = i)
-        })
+        return withContext(savingContext) {
+            db.playlistDao().replaceSongs(playlistId, expectedRows, newTracks.mapIndexed { i, t ->
+                PlaylistSongEntity(playlistId = playlistId, trackId = t.id, position = i)
+            })
+        }
     }
 
     data class PlaylistSlot(val rowId: Long, val track: Track)
 
     suspend fun removePlaylistSlot(playlistId: Long, slot: PlaylistSlot): Boolean =
-        db.playlistDao().removePlaylistSlot(playlistId, slot.rowId, slot.track.id) == 1
+        withContext(savingContext) { db.playlistDao().removePlaylistSlot(playlistId, slot.rowId, slot.track.id) == 1 }
 
     /** Resolve only unambiguous media IDs; don't substitute another volume's track. */
     private fun resolvePlaylistSlots(rows: List<PlaylistSongEntity>): List<PlaylistSlot> {

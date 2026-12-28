@@ -9,11 +9,15 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  android:
+  build:
+    name: Build shared APKs and host tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,8 +35,73 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
           gradle-home-cache-includes: |
             caches/modules-2
+            wrapper/dists
       - name: Build and run host tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Package exact shared debug and instrumentation APKs
+        id: package
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debug=(app/build/outputs/apk/debug/*.apk)
+          test_apk=(app/build/outputs/apk/androidTest/debug/*.apk)
+          (( ${#debug[@]} == 1 && ${#test_apk[@]} == 1 ))
+          test "${debug[0]}" = app/build/outputs/apk/debug/dpadmp3.apk
+          mkdir -p "$RUNNER_TEMP/shared-apks"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/shared-apks/commit.txt"
+          sha256sum "${debug[0]}" "${test_apk[0]}" > "$RUNNER_TEMP/shared-apks/apks.sha256"
+          tar -cf "$RUNNER_TEMP/shared-apks/apks.tar" "${debug[0]}" "${test_apk[0]}"
+          printf 'artifact=dpad-ci-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Share exact APKs for both native groups
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: ${{ runner.temp }}/shared-apks
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: error
+
+  android-11:
+    name: Android 11 / ${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [migrations, playback]
+    env:
+      SHOMER_E2E_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools'
+      - name: Restore exact same-run APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT" =~ ^dpad-ci-${GITHUB_RUN_ID}-[0-9]+$ ]]
+          mkdir -p "$RUNNER_TEMP/shared-apks"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/shared-apks"
+          test "$(cat "$RUNNER_TEMP/shared-apks/commit.txt")" = "$GITHUB_SHA"
+          tar -xf "$RUNNER_TEMP/shared-apks/apks.tar"
+          sha256sum -c --strict "$RUNNER_TEMP/shared-apks/apks.sha256"
+      - name: Restore Android 11 default system image (no emulator data)
+        continue-on-error: true
+        id: image_cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
+          key: shomer-android11-aosp-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Allow runner group to use KVM
         run: |
           sudo chown root:"$(id -gn)" /dev/kvm
@@ -50,11 +119,31 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: python3 scripts/android-e2e.py
+      - name: Save Android 11 image from one successful native group
+        if: github.event_name != 'pull_request' && matrix.part == 'migrations' && steps.image_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
+          key: ${{ steps.image_cache.outputs.cache-primary-key }}
       - name: Keep failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: emulator-diagnostics
+          name: emulator-diagnostics-${{ matrix.part }}
           path: smoke-out/
           retention-days: 5
           if-no-files-found: ignore
+
+
+  android:
+    name: android
+    runs-on: ubuntu-24.04
+    needs: [build, android-11]
+    if: always()
+    steps:
+      - name: Require shared build and both mandatory native groups
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          SHARDS_RESULT: ${{ needs.android-11.result }}
+        run: test "$BUILD_RESULT" = success && test "$SHARDS_RESULT" = success

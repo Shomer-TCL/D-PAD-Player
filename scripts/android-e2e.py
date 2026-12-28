@@ -1,4 +1,5 @@
 import pathlib
+import os
 import re
 import subprocess
 import time
@@ -123,8 +124,7 @@ def music_session(state):
                and FIXTURE.lower() in b.lower() for b in blocks)
 
 
-def main():
-    adb("install", "app/build/outputs/apk/debug/dpadmp3.apk")
+def migrations():
     tests = list(pathlib.Path("app/build/outputs/apk/androidTest/debug").glob("*.apk"))
     if len(tests) != 1:
         raise RuntimeError(f"Expected one instrumentation APK: {tests}")
@@ -135,6 +135,10 @@ def main():
     (OUT / "room-migrations.txt").write_text(migrations, encoding="utf-8")
     if "OK (3 tests)" not in migrations or "FAILURES" in migrations:
         raise RuntimeError("The three historical Room migration tests did not pass")
+    check_crash(PACKAGE)
+    print("PASS: all three historical Room migrations.")
+
+def playback():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "pm", "grant", PACKAGE, "android.permission.READ_EXTERNAL_STORAGE")
     with tempfile.TemporaryDirectory() as directory:
@@ -177,6 +181,18 @@ def main():
     until("the same media session paused by a media key", lambda: music_session(2), seconds=12)
     check_crash(PACKAGE)
     print("PASS: indexed synthetic WAV, opened Songs, played via D-pad and paused via a media key.")
+
+
+def main():
+    part = os.environ.get("SHOMER_E2E_PART", "all")
+    if part not in ("all", "migrations", "playback"):
+        raise RuntimeError(f"Unknown mandatory E2E part: {part}")
+    # Both groups use the exact same debug APK on their own fresh emulator.
+    adb("install", "app/build/outputs/apk/debug/dpadmp3.apk")
+    if part in ("all", "migrations"):
+        migrations()
+    if part in ("all", "playback"):
+        playback()
 
 
 if __name__ == "__main__":

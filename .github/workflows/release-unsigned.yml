@@ -37,6 +37,7 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
           gradle-home-cache-includes: |
             caches/modules-2
+            wrapper/dists
       - name: Build the release APK
         run: |
           ./gradlew --no-daemon :app:assembleRelease

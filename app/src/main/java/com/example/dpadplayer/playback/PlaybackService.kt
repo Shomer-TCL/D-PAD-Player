@@ -235,6 +235,7 @@ class PlaybackService : Service() {
                     reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
                     // A seek can be adjusted asynchronously by the decoder. Publish its
                     // real resulting position even when playback is paused.
+                    updatePlaybackState()
                     onPositionChanged?.invoke(player.currentPosition)
                 }
             }

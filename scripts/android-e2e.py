@@ -126,6 +126,19 @@ def music_session(state):
                and FIXTURE.lower() in b.lower() for b in blocks)
 
 
+def paused_session_position():
+    dump = adb("shell", "dumpsys", "media_session")
+    for block in re.split(r"(?m)(?=^\s*package=)", dump):
+        if not re.match(r"\s*package=" + re.escape(PACKAGE) + r"\s*(?:\r?\n|$)", block):
+            continue
+        if FIXTURE.lower() not in block.lower():
+            continue
+        position = re.search(r"\bstate=PlaybackState\s*\{?\s*state=2\b[^\n]*?\bposition=(\d+)", block)
+        if position:
+            return int(position.group(1))
+    return None
+
+
 def migrations():
     tests = list(pathlib.Path("app/build/outputs/apk/androidTest/debug").glob("*.apk"))
     if len(tests) != 1:
@@ -192,12 +205,17 @@ def player_journey():
             return -1
         minutes, seconds = map(int, text(labels[0]).split(":"))
         return minutes * 60 + seconds
-    before = seconds_at_cursor()
-    assert before >= 0
+    before = until("paused media position available", lambda:
+                   ([p] if (p := paused_session_position()) is not None else []))[0]
+    until("UI reflects exact paused media position", lambda: seconds_at_cursor() == before // 1000)
     key("DPAD_DOWN")
-    after = until("directional forward seek by 15s", lambda: (v if (v := seconds_at_cursor()) >= before + 10 else None))
+    after = until("media session seek forward by configured 15s", lambda:
+                  ([p] if (p := paused_session_position()) is not None and abs(p - before - 15000) <= 100 else []))[0]
+    until("UI reflects forward seek", lambda: seconds_at_cursor() == after // 1000)
     key("DPAD_UP")
-    until("directional backward seek", lambda: 0 <= seconds_at_cursor() <= after - 10)
+    back = until("media session seek backward by configured 15s", lambda:
+                 ([p] if (p := paused_session_position()) is not None and abs(p - after + 15000) <= 100 else []))[0]
+    until("UI reflects backward seek", lambda: seconds_at_cursor() == back // 1000)
     key("SOFT_LEFT")
     until("actual Options dialog opened", lambda: text_visible("View queue"))
     key("BACK")

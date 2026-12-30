@@ -2,6 +2,11 @@ name: D-PAD Player emulator E2E
 
 on:
   workflow_dispatch:
+    inputs:
+      retest_diamond_playback:
+        description: "Retest the exact already-built Music 0.1.4 diamond APK, fixture-only"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -13,6 +18,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.retest_diamond_playback }}
     name: Build shared APKs and host tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -140,10 +146,109 @@ jobs:
     name: android
     runs-on: ubuntu-24.04
     needs: [build, android-11]
-    if: always()
+    if: ${{ always() && !inputs.retest_diamond_playback }}
     steps:
       - name: Require shared build and both mandatory native groups
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           SHARDS_RESULT: ${{ needs.android-11.result }}
         run: test "$BUILD_RESULT" = success && test "$SHARDS_RESULT" = success
+
+
+  # Fixture-only repair for the successful build/host and migration evidence of
+  # exact attempt 2. No Gradle invocation, no substitute APK or arbitrary run.
+  diamond-retained-playback:
+    if: ${{ inputs.retest_diamond_playback }}
+    name: Android 11 / retained 0.1.4 diamond playback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SHOMER_E2E_PART: playback
+      RETAINED_COMMIT: bb9368a75587d077239a99b1c35970a5850bed9d
+      RETAINED_RUN: '52662038291'
+      RETAINED_ATTEMPT: '2'
+      RETAINED_ARTIFACT: '18204401846'
+      RETAINED_ARTIFACT_SHA: 2e0679f4654e4bf51f2d05a7661d45e7b24952c21140014e98c639d239ffdde5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify immutable retained build, migration success, and fixture-only tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Shomer-TCL/D-PAD-Player
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$RETAINED_COMMIT")" = "$RETAINED_COMMIT"
+          git merge-base --is-ancestor "$RETAINED_COMMIT" "$GITHUB_SHA"
+          diff -u <(printf '%s\n' .github/workflows/android-e2e.yml scripts/android-e2e.py) \
+            <(git diff --name-only "$RETAINED_COMMIT" "$GITHUB_SHA" | LC_ALL=C sort)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RETAINED_RUN/attempts/$RETAINED_ATTEMPT/jobs" > "$RUNNER_TEMP/retained-jobs.json"
+          jq -e 'any(.jobs[]; .id == 162974152866 and .name == "Build shared APKs and host tests" and .conclusion == "success") and any(.jobs[]; .id == 162975652041 and .name == "Android 11 / migrations" and .conclusion == "success")' "$RUNNER_TEMP/retained-jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$RETAINED_ARTIFACT" > "$RUNNER_TEMP/retained-artifact.json"
+          jq -e --arg sha "$RETAINED_COMMIT" --arg digest "sha256:$RETAINED_ARTIFACT_SHA" \
+            '.id == 18204401846 and .name == "dpad-ci-52662038291-2" and .expired == false and .digest == $digest and .workflow_run.id == 52662038291 and .workflow_run.head_sha == $sha' \
+            "$RUNNER_TEMP/retained-artifact.json"
+          echo "Retained attempt 2 build and migration success confirmed at $RETAINED_COMMIT. Only QA fixture/workflow changed."
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools'
+      - name: Download and hash exact retained archive and both APK inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/retained-apks"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$RETAINED_ARTIFACT/zip" > "$RUNNER_TEMP/retained.zip"
+          printf '%s  %s\n' "$RETAINED_ARTIFACT_SHA" "$RUNNER_TEMP/retained.zip" | sha256sum -c --strict -
+          unzip -q "$RUNNER_TEMP/retained.zip" -d "$RUNNER_TEMP/retained-apks"
+          test "$(cat "$RUNNER_TEMP/retained-apks/commit.txt")" = "$RETAINED_COMMIT"
+          tar -tf "$RUNNER_TEMP/retained-apks/apks.tar"
+          tar -xf "$RUNNER_TEMP/retained-apks/apks.tar"
+          sha256sum -c --strict "$RUNNER_TEMP/retained-apks/apks.sha256"
+          test -f app/build/outputs/apk/debug/dpadmp3.apk
+      - name: Restore Android 11 default system image (no emulator data)
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-30/default/x86_64
+          key: shomer-android11-aosp-x86_64-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Allow runner group to use KVM
+        run: |
+          sudo chown root:"$(id -gn)" /dev/kvm
+          sudo chmod 0660 /dev/kvm
+      - name: Free runner disk for the emulator
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"; df -h /
+      - name: Exercise retained APK with corrected real-volume probe
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 scripts/android-e2e.py
+      - name: Keep failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-diagnostics-retained-diamond
+          path: smoke-out/
+          retention-days: 5
+          if-no-files-found: ignore
+
+  android-retained-diamond:
+    if: ${{ always() && inputs.retest_diamond_playback }}
+    name: Require exact retained build/migrations and corrected native playback
+    runs-on: ubuntu-24.04
+    needs: diamond-retained-playback
+    steps:
+      - run: test "${{ needs.diamond-retained-playback.result }}" = success

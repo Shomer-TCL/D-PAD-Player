@@ -108,11 +108,11 @@ See [CHANGELOG.md](CHANGELOG.md) for recent updates.
 Released under the [MIT License](LICENSE).
 
 
-### Flip 2 keypad controls (0.1.3)
+### Flip 2 keypad controls
 
 The 32dp softkey strip is always reserved outside the active app screen.
 - Library: Up/Down select rows, OK opens or plays, Left/Right switch sections. Options opens the selected song's actions or the page menu; Back returns. Home exposes Songs, Albums, Artists, Genres, Playlists, Folders, Recently Played, Most Played and Settings.
-- Player: OK/Enter toggles playback; Left/Right previous/next; Up/Down seek backward/forward by the selected step. Options exposes shuffle, repeat, sleep timer, speed, equalizer, queue and complete scrollable track details; Queue opens the now-playing queue. Physical Back returns.
+- Player: OK/Enter toggles playback; short Left restarts the current track when beyond three seconds or goes to the previous track, short Right advances, hold Left/Right seeks backward/forward by the selected step, Up/Down adjusts the music volume. Options exposes shuffle, repeat, sleep timer, speed, equalizer, queue and complete scrollable track details; Queue opens the now-playing queue. Physical Back returns.
 - Queue: select a row using Up/Down; OK plays it, Left/Right moves it one slot. Back returns to the previous screen.
 - Artist: Left shows albums; Right shows all songs, both fully recycled. Options and Back work as elsewhere.
 - Follow system is the default, with Shomer Light and Dark and the existing optional accents/size preferences.

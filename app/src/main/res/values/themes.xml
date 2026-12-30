@@ -300,15 +300,23 @@
         <item name="android:maxLines">1</item><item name="android:ellipsize">end</item>
         <item name="android:clickable">true</item><item name="android:focusable">false</item>
     </style>
-    <style name="Widget.DPadPlayer.Transport" parent="Widget.MaterialComponents.Button.OutlinedButton">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">match_parent</item>
-        <item name="android:minWidth">0dp</item><item name="android:minHeight">0dp</item>
-        <item name="android:paddingStart">1dp</item><item name="android:paddingEnd">1dp</item>
-        <item name="android:paddingTop">0dp</item><item name="android:paddingBottom">0dp</item>
-        <item name="android:insetTop">1dp</item><item name="android:insetBottom">1dp</item>
-        <item name="android:textSize">12sp</item><item name="android:textAllCaps">false</item>
-        <item name="android:focusable">false</item><item name="android:maxLines">1</item>
-        <item name="cornerRadius">6dp</item>
+    <style name="NativeMusicDiamondIcon">
+        <item name="android:layout_width">28dp</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:padding">5dp</item>
+        <item name="android:tint">?attr/colorOnSurface</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:focusable">false</item>
+        <item name="android:clickable">true</item>
+    </style>
+    <style name="NativeMusicDiamondText">
+        <item name="android:layout_width">36dp</item>
+        <item name="android:layout_height">26dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:focusable">false</item>
+        <item name="android:clickable">true</item>
     </style>
 </resources>

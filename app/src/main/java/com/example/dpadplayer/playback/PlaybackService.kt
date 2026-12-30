@@ -589,7 +589,7 @@ class PlaybackService : Service() {
         isTransitioning = true
         if (tracks.isEmpty()) { isTransitioning = false; return }
         if (player.currentPosition > 3_000) {
-            player.seekTo(0); updatePlaybackState(); isTransitioning = false; return
+            seekTo(0); isTransitioning = false; return
         }
         when {
             shuffleOn -> {

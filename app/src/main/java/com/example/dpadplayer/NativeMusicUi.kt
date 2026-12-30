@@ -13,11 +13,24 @@ internal object NativeMusicKeys {
     }
 
     fun playerCommand(code: Int): String? = when (code) {
+        KeyEvent.KEYCODE_DPAD_UP -> "VOLUME_UP"
+        KeyEvent.KEYCODE_DPAD_DOWN -> "VOLUME_DOWN"
+        else -> if (DpadKeys.isOk(code)) "TOGGLE" else null
+    }
+
+    fun isHorizontalArrow(code: Int) =
+        code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+
+    fun arrowTap(code: Int): String? = when (code) {
         KeyEvent.KEYCODE_DPAD_LEFT -> "PREV"
         KeyEvent.KEYCODE_DPAD_RIGHT -> "NEXT"
-        KeyEvent.KEYCODE_DPAD_UP -> "SEEK_BWD"
-        KeyEvent.KEYCODE_DPAD_DOWN -> "SEEK_FWD"
-        else -> if (DpadKeys.isOk(code)) "TOGGLE" else null
+        else -> null
+    }
+
+    fun arrowHold(code: Int): String? = when (code) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> "SEEK_BWD"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "SEEK_FWD"
+        else -> null
     }
 }
 
@@ -37,4 +50,52 @@ internal class UniqueSourceIndex<K>(keys: List<K>) {
         }
     }
     fun position(key: K?): Int = if (key == null) -1 else positions[key] ?: -1
+}
+
+
+/**
+ * Pure timing and identity policy for one physical horizontal press.
+ * A hold fires at threshold (timer/synthetic long-press/repeat), subsequent held
+ * repeats are bounded and rate-limited; release never also skips the track.
+ */
+internal class NativeArrowHold(
+    private val thresholdMs: Long,
+    private val repeatIntervalMs: Long = 450L,
+    private val maxSteps: Int = 12
+) {
+    data class Identity(val code: Int, val device: Int, val downTime: Long)
+    private var press: Identity? = null
+    private var steps = 0
+    private var lastSeek = Long.MIN_VALUE
+
+    fun begin(identity: Identity) {
+        reset()
+        if (NativeMusicKeys.isHorizontalArrow(identity.code)) press = identity
+    }
+
+    fun hold(identity: Identity, eventTime: Long, force: Boolean = false): String? {
+        if (press != identity || steps >= maxSteps) return null
+        if (steps == 0 && !force && eventTime - identity.downTime < thresholdMs) return null
+        if (steps > 0 && eventTime - lastSeek < repeatIntervalMs) return null
+        steps++
+        lastSeek = eventTime
+        return NativeMusicKeys.arrowHold(identity.code)
+    }
+
+    fun release(identity: Identity, eventTime: Long, cancelled: Boolean): String? {
+        if (press != identity) return null
+        val command = when {
+            cancelled || steps > 0 -> null
+            eventTime - identity.downTime >= thresholdMs -> NativeMusicKeys.arrowHold(identity.code)
+            else -> NativeMusicKeys.arrowTap(identity.code)
+        }
+        reset()
+        return command
+    }
+
+    fun reset() {
+        press = null
+        steps = 0
+        lastSeek = Long.MIN_VALUE
+    }
 }

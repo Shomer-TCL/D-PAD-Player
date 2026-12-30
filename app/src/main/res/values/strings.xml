@@ -307,11 +307,7 @@
     <string name="native_select">Select</string>
     <string name="native_player">Player</string>
     <string name="native_queue">Queue</string>
-    <string name="native_previous">← Prev</string>
-    <string name="native_next">Next →</string>
     <string name="native_seek">Playback position</string>
-    <string name="native_seek_back">↑ −%1$ds</string>
-    <string name="native_seek_forward">↓ +%1$ds</string>
     <string name="native_details">Track details</string>
     <string name="native_details_text">Title\n%1$s\n\nArtist\n%2$s\n\nAlbum\n%3$s\n\nAlbum artist\n%4$s\n\nGenre\n%5$s\n\nDuration\n%6$s\n\nFile\n%7$s</string>
     <string name="native_modes">%1$s · %2$s · %3$s</string>
@@ -325,4 +321,14 @@
     <string name="native_most">Most played</string>
     <string name="native_label_details">Show full label</string>
     <string name="native_playlist_options">Playlist options</string>
+    <string name="native_prev_hint">Prev\nHold −%1$ds</string>
+    <string name="native_next_hint">Next\nHold +%1$ds</string>
+    <string name="native_prev_description">Previous or restart; hold to seek back</string>
+    <string name="native_next_description">Next track; hold to seek forward</string>
+    <string name="native_volume_plus">Vol +</string>
+    <string name="native_volume_minus">Vol −</string>
+    <string name="native_volume_up">Volume up</string>
+    <string name="native_volume_down">Volume down</string>
+    <string name="native_volume_unavailable">Music volume unavailable</string>
+    <string name="native_volume_status">Vol %1$d/%2$d</string>
 </resources>

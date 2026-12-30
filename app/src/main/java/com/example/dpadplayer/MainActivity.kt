@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
 
         // Apply saved accent + night mode before inflating
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
@@ -179,6 +180,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         pendingBackPress = pendingBackPress?.copy(entryId = null)
         nativePresses.clear()
+        cancelPlayerArrow()
         val connection = registeredConnection
         registeredConnection = null
         detachPlaybackCallbacks()
@@ -284,6 +286,7 @@ class MainActivity : AppCompatActivity() {
         if (!hasFocus) {
             pendingBackPress = pendingBackPress?.copy(entryId = null)
             nativePresses.clear()
+            cancelPlayerArrow()
         } else {
             redrawIfLookChanged()
             (supportFragmentManager.findFragmentById(R.id.fragment_container) as? HomeFragment)
@@ -320,6 +323,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         lastKeyAt = event.eventTime
+        // Another physical key owns the interaction now; never let a held
+        // seek fire after Back, Options, volume, or a different direction.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            playerArrowOwner?.let { it.identity.code != event.keyCode } == true) cancelPlayerArrow()
         // Own both halves of a physical Back press when navigating the app stack.
         if (event.keyCode == KeyEvent.KEYCODE_BACK && handleStackBack(event)) return true
         // The fixed labels and physical actions share the same dispatch. Player transport
@@ -345,6 +352,69 @@ class MainActivity : AppCompatActivity() {
         val ownerView: View?, val focus: View?
     )
     private val nativePresses = mutableMapOf<Int, NativePress>()
+
+    private data class PlayerArrowOwner(
+        val identity: NativeArrowHold.Identity,
+        val screen: PlayerFragment,
+        val screenView: View
+    )
+    private val arrowHold = NativeArrowHold(android.view.ViewConfiguration.getLongPressTimeout().toLong())
+    private val arrowTimer = android.os.Handler(android.os.Looper.getMainLooper())
+    private var playerArrowOwner: PlayerArrowOwner? = null
+
+    private val runArrowHold = Runnable {
+        val owner = playerArrowOwner
+        if (owner != null && arrowOwnerCurrent(owner)) {
+            arrowHold.hold(owner.identity, android.os.SystemClock.uptimeMillis(), force = true)
+                ?.let(::performTransport)
+        } else cancelPlayerArrow()
+    }
+
+    private fun arrowOwnerCurrent(owner: PlayerArrowOwner): Boolean =
+        hasWindowFocus() && !supportFragmentManager.isStateSaved && owner.screen.isResumed &&
+            owner.screen.view === owner.screenView &&
+            supportFragmentManager.findFragmentById(R.id.fragment_container) === owner.screen
+
+    private fun cancelPlayerArrow() {
+        arrowTimer.removeCallbacks(runArrowHold)
+        playerArrowOwner = null
+        arrowHold.reset()
+    }
+
+    private fun handlePlayerArrow(event: KeyEvent, screen: PlayerFragment): Boolean {
+        val identity = NativeArrowHold.Identity(event.keyCode, event.deviceId, event.downTime)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            cancelPlayerArrow()
+            nativePresses.clear()
+            val screenView = screen.view ?: return true
+            if (hasWindowFocus() && !event.isCanceled && screen.isResumed) {
+                val owner = PlayerArrowOwner(identity, screen, screenView)
+                playerArrowOwner = owner
+                arrowHold.begin(identity)
+                // Some keypad drivers only send down and up. Timer ensures a real
+                // held key seeks even when the hardware omits intermediate repeats.
+                arrowTimer.postDelayed(runArrowHold, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            return true
+        }
+        val owner = playerArrowOwner ?: return true
+        if (owner.identity != identity) return true
+        if (!arrowOwnerCurrent(owner) || event.isCanceled) {
+            cancelPlayerArrow()
+            return true
+        }
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> if (event.repeatCount > 0) {
+                arrowHold.hold(identity, event.eventTime, event.isLongPress)?.let(::performTransport)
+            }
+            KeyEvent.ACTION_UP -> {
+                val command = arrowHold.release(identity, event.eventTime, event.isCanceled)
+                cancelPlayerArrow()
+                command?.let(::performTransport)
+            }
+        }
+        return true
+    }
 
     private fun ownNativePress(event: KeyEvent, screen: androidx.fragment.app.Fragment?,
                                focusSensitive: Boolean, action: () -> Unit): Boolean {
@@ -388,6 +458,9 @@ class MainActivity : AppCompatActivity() {
             (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             return ownNativePress(event, screen, false) { screen.selectSongs(code == KeyEvent.KEYCODE_DPAD_RIGHT) }
         }
+        if (screen is PlayerFragment && NativeMusicKeys.isHorizontalArrow(code)) {
+            return handlePlayerArrow(event, screen)
+        }
         val transport = if (screen is PlayerFragment) NativeMusicKeys.playerCommand(code) else null
         if (transport != null) return ownNativePress(event, screen, false) { performTransport(transport) }
         // A player press that began before a navigation change must not select a library row.
@@ -399,7 +472,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performTransport(command: String) {
-        if (command == "TOGGLE") togglePlayPause() else sendCmd(command)
+        when (command) {
+            "TOGGLE" -> togglePlayPause()
+            "VOLUME_UP" -> adjustMusicVolume(true)
+            "VOLUME_DOWN" -> adjustMusicVolume(false)
+            else -> sendCmd(command)
+        }
+    }
+
+    /** Adjust the media stream without a focus-stealing system overlay. The player
+     * briefly shows the real volume index in its own header. */
+    internal fun adjustMusicVolume(up: Boolean) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        try {
+            audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                if (up) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER, 0)
+            val current = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            (supportFragmentManager.findFragmentById(R.id.fragment_container) as? PlayerFragment)
+                ?.showVolume(current, max)
+        } catch (_: SecurityException) {
+            showMessage(getString(R.string.native_volume_unavailable))
+        }
     }
 
     private fun installSoftkeys() {
@@ -408,7 +502,10 @@ class MainActivity : AppCompatActivity() {
             if (isPlayerVisible()) togglePlayPause() else currentFocus?.performClick()
         }
         findViewById<View>(R.id.soft_right).setOnClickListener { rightSoftAction() }
-        supportFragmentManager.addOnBackStackChangedListener { updateSoftkeys() }
+        supportFragmentManager.addOnBackStackChangedListener {
+            if (playerArrowOwner?.let { !arrowOwnerCurrent(it) } == true) cancelPlayerArrow()
+            updateSoftkeys()
+        }
         supportFragmentManager.registerFragmentLifecycleCallbacks(
             object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
                 override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager,

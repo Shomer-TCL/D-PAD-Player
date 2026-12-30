@@ -1,3 +1,9 @@
+## 0.1.4
+- Replace separate-looking player controls with a Phone-style, single keypad diamond.
+- Short Left restarts or goes to the previous track; short Right advances. Holding Left/Right seeks by the configured step, with bounded repeats and no extra track skip at release.
+- Up/Down adjusts media volume without stealing focus; the header shows the actual volume level.
+- Two-tone native keypad tests verify short/held arrows, track identity, exact seek, restart and volume.
+
 ## 0.1.3
 - Native 240×320 layout with permanent contextual Options / Select or Play-Pause / Back or Queue softkeys.
 - Player OK directly toggles playback, Left/Right previous/next, Up/Down configured seek. All settings, shuffle/repeat, timer, speed, equalizer and track details remain reachable.

@@ -114,24 +114,26 @@ import wave
 
 PACKAGE = "com.shomer.music"
 FIXTURE = "shomer-e2e-tone"
+FIXTURE_A = FIXTURE + "-a"
+FIXTURE_B = FIXTURE + "-b"
 STORE = "content://media/external/audio/media"
 
 
-def music_session(state):
+def music_session(state, fixture=FIXTURE):
     dump = adb("shell", "dumpsys", "media_session")
     # AOSP formats each session record with its own package and PlaybackState.
     blocks = re.split(r"(?m)(?=^\s*package=)", dump)
     return any(re.match(r"\s*package=" + re.escape(PACKAGE) + r"\s*(?:\r?\n|$)", b)
                and re.search(r"\bstate=PlaybackState\s*\{?\s*state=" + str(state) + r"\b", b)
-               and FIXTURE.lower() in b.lower() for b in blocks)
+               and fixture.lower() in b.lower() for b in blocks)
 
 
-def paused_session_position():
+def paused_session_position(fixture=FIXTURE):
     dump = adb("shell", "dumpsys", "media_session")
     for block in re.split(r"(?m)(?=^\s*package=)", dump):
         if not re.match(r"\s*package=" + re.escape(PACKAGE) + r"\s*(?:\r?\n|$)", block):
             continue
-        if FIXTURE.lower() not in block.lower():
+        if fixture.lower() not in block.lower():
             continue
         position = re.search(r"\bstate=PlaybackState\s*\{?\s*state=2\b[^\n]*?\bposition=(\d+)", block)
         if position:
@@ -166,71 +168,118 @@ def label(name, value):
 def assert_native_geometry():
     root = ui()
     for name in ("soft_left", "soft_center", "soft_right", "tv_title", "tv_position",
-                 "tv_duration", "btn_prev", "btn_play", "btn_next", "btn_rewind", "btn_forward"):
+                 "tv_duration", "player_dpad_diamond", "btn_prev", "btn_play", "btn_next",
+                 "btn_volume_up", "btn_volume_down", "tv_prev_hint", "tv_next_hint"):
         matches = by_id(name, root)
         assert matches, f"Missing/wrapped out of the player: {name}"
         bounds = list(map(int, re.findall(r"\d+", matches[0].get("bounds", ""))))
         assert len(bounds) == 4 and 0 <= bounds[0] < bounds[2] <= 240 and 0 <= bounds[1] < bounds[3] <= 320, (name, bounds)
+        if name in ("btn_prev", "btn_play", "btn_next", "btn_volume_up", "btn_volume_down"):
+            assert matches[0].get("focusable") == "false", (name, matches[0].attrib)
+    assert any(n.get("focused") == "true" for n in by_id("player_surface", root)), "Diamond must be a single keypad surface"
+    assert any("Hold" in text(n) for n in by_id("tv_prev_hint", root))
+    assert any("Hold" in text(n) for n in by_id("tv_next_hint", root))
+
+
+def media_volume():
+    result = adb("shell", "media", "volume", "--stream", "3", "--get")
+    match = re.search(r"volume is\s+(\d+)\s+in range\s+\[(\d+)\.\.(\d+)\]", result, re.I)
+    if not match:
+        raise RuntimeError("Unable to read actual music stream volume: " + result)
+    return tuple(map(int, match.groups()))
 
 
 def player_journey():
-    # UIAutomator's dump waits for one idle second; the playing position updates
-    # continuously. Use the media session to verify live commands, and assert the
-    # actual UI tree while paused rather than guessing from an empty playing dump.
+    # UIAutomator dump waits for an idle second; prove playing controls with the
+    # media session and visual labels/geometry while the real player is paused.
     key("MEDIA_PLAY_PAUSE")
-    until("initial synthetic playback paused", lambda: music_session(2), seconds=12)
-    # Library soft-right is Back; Home soft-right opens the current player.
+    until("initial A playback paused", lambda: music_session(2, FIXTURE_A), seconds=12)
     key("SOFT_RIGHT")
     until("home Player softkey", lambda: label("soft_right", "Player"))
     key("SOFT_RIGHT")
     until("actual paused player screen", lambda:
           label("soft_right", "Queue") and bool(by_id("player_surface")) and
-          any(FIXTURE in text(n).lower() for n in by_id("tv_title")))
+          any(FIXTURE_A in text(n).lower() for n in by_id("tv_title")))
     until("paused player center displays Play", lambda: label("soft_center", "Play"))
     assert_native_geometry()
-    # No touch or focus adjustment: OK must both resume and pause on the player.
     key("DPAD_CENTER")
-    until("resume by physical OK", lambda: music_session(3), seconds=12)
+    until("resume by physical OK", lambda: music_session(3, FIXTURE_A), seconds=12)
     key("DPAD_CENTER")
-    until("pause by physical OK", lambda: music_session(2), seconds=12)
+    until("pause by physical OK", lambda: music_session(2, FIXTURE_A), seconds=12)
     until("center displays Play", lambda: label("soft_center", "Play"))
-    # A held physical OK toggles exactly once, not on each repeat or on both halves.
     adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_CENTER")
-    until("held OK resumes once", lambda: music_session(3), seconds=12)
+    until("held OK resumes once", lambda: music_session(3, FIXTURE_A), seconds=12)
     key("DPAD_CENTER")
-    until("short OK pauses again", lambda: music_session(2), seconds=12)
+    until("short OK pauses again", lambda: music_session(2, FIXTURE_A), seconds=12)
+
     def seconds_at_cursor():
         labels = by_id("tv_position")
         if not labels or ":" not in text(labels[0]):
             return -1
         minutes, seconds = map(int, text(labels[0]).split(":"))
         return minutes * 60 + seconds
-    before = until("paused media position available", lambda:
-                   ([p] if (p := paused_session_position()) is not None else []))[0]
+
+    def position(fixture):
+        return until("paused media position for " + fixture, lambda:
+                     ([p] if (p := paused_session_position(fixture)) is not None else []))[0]
+
+    def held_seek(direction, fixture, before, delta):
+        adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_" + direction)
+        after = until("held " + direction + " seeks without changing track", lambda:
+                      ([p] if (p := paused_session_position(fixture)) is not None and
+                        abs(p - max(0, before + delta)) <= 100 else []))[0]
+        until("UI timestamp matches held seek", lambda: seconds_at_cursor() == after // 1000)
+        assert music_session(2, fixture)
+        return after
+
+    before = position(FIXTURE_A)
     until("UI reflects exact paused media position", lambda: seconds_at_cursor() == before // 1000)
-    key("DPAD_DOWN")
-    after = until("media session seek forward by configured 15s", lambda:
-                  ([p] if (p := paused_session_position()) is not None and abs(p - before - 15000) <= 100 else []))[0]
-    until("UI reflects forward seek", lambda: seconds_at_cursor() == after // 1000)
-    key("DPAD_UP")
-    back = until("media session seek backward by configured 15s", lambda:
-                 ([p] if (p := paused_session_position()) is not None and abs(p - after + 15000) <= 100 else []))[0]
-    until("UI reflects backward seek", lambda: seconds_at_cursor() == back // 1000)
+    after = held_seek("RIGHT", FIXTURE_A, before, 15000)
+    held_seek("LEFT", FIXTURE_A, after, -15000)
+
+    # Short Right must advance to B, not seek. Holding Right on B must seek in
+    # B; short Left at a later position restarts B, and a second short Left
+    # near zero goes to A. Each transition is verified against the real session.
+    key("DPAD_RIGHT")
+    until("short Right plays next synthetic B", lambda: music_session(3, FIXTURE_B), seconds=12)
+    key("DPAD_CENTER")
+    until("B paused", lambda: music_session(2, FIXTURE_B), seconds=12)
+    held_seek("RIGHT", FIXTURE_B, position(FIXTURE_B), 15000)
+    key("DPAD_LEFT")
+    until("short Left restarts current paused B", lambda:
+          (p is not None and p <= 100) if (p := paused_session_position(FIXTURE_B)) is not None else False)
+    until("restart B displays 0:00", lambda: seconds_at_cursor() == 0)
+    key("DPAD_LEFT")
+    until("short Left near beginning plays previous A", lambda: music_session(3, FIXTURE_A), seconds=12)
+    key("DPAD_CENTER")
+    until("previous A paused", lambda: music_session(2, FIXTURE_A), seconds=12)
+
+    volume, low, high = media_volume()
+    if volume < high:
+        key("DPAD_UP")
+        until("Up raises media stream volume", lambda: media_volume()[0] == volume + 1, seconds=12)
+        key("DPAD_DOWN")
+    else:
+        assert volume > low
+        key("DPAD_DOWN")
+        until("Down lowers media stream volume", lambda: media_volume()[0] == volume - 1, seconds=12)
+        key("DPAD_UP")
+    until("opposite direction restores original media volume", lambda: media_volume()[0] == volume, seconds=12)
     key("SOFT_LEFT")
     until("actual Options dialog opened", lambda: text_visible("View queue"))
     key("BACK")
     until("Options closed and player remains paused", lambda: label("soft_center", "Play"))
-    assert music_session(2)
+    assert music_session(2, FIXTURE_A)
     key("SOFT_RIGHT")
     until("queue entered", lambda: label("soft_right", "Back") and bool(by_id("recycler_queue")))
     key("SOFT_RIGHT")
     until("queue softkey restored on return", lambda: label("soft_right", "Queue"))
     key("MEDIA_PLAY_PAUSE")
-    until("media key resumes", lambda: music_session(3), seconds=12)
+    until("media key resumes", lambda: music_session(3, FIXTURE_A), seconds=12)
     key("MEDIA_PLAY_PAUSE")
-    until("the same media session paused by media key", lambda: music_session(2), seconds=12)
+    until("the same media session paused by media key", lambda: music_session(2, FIXTURE_A), seconds=12)
     assert_native_geometry()
-    print("PASS: 240x320 native softkeys, short/held OK toggle, direct seek, options, queue and return.", flush=True)
+    print("PASS: 240x320 single diamond, softkeys, OK, held exact seek, short next/restart/previous across two synthetic tracks, volume, options and queue return.", flush=True)
 
 
 def playback():
@@ -239,18 +288,19 @@ def playback():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "pm", "grant", PACKAGE, "android.permission.READ_EXTERNAL_STORAGE")
     with tempfile.TemporaryDirectory() as directory:
-        local = pathlib.Path(directory, FIXTURE + ".wav")
         rate = 16000
-        period = b"".join(struct.pack("<h", int(300 * math.sin(2 * math.pi * i / 40))) for i in range(40))
-        with wave.open(str(local), "wb") as wav:
-            wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-            wav.writeframes(period * (rate * 120 // 40))
-        phone = "/sdcard/Music/" + local.name
         adb("shell", "mkdir", "-p", "/sdcard/Music")
-        adb("push", str(local), phone)
-    row = scan_fixture(phone, STORE, "_id:_display_name:is_music", FIXTURE + ".wav")
-    if not re.search(r"\bis_music=1\b", row):
-        raise RuntimeError(f"MediaStore did not classify the fixture as music: {row}")
+        for name, cycle in ((FIXTURE_A, 40), (FIXTURE_B, 50)):
+            local = pathlib.Path(directory, name + ".wav")
+            period = b"".join(struct.pack("<h", int(300 * math.sin(2 * math.pi * i / cycle))) for i in range(cycle))
+            with wave.open(str(local), "wb") as wav:
+                wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+                wav.writeframes(period * (rate * 120 // cycle))
+            phone = "/sdcard/Music/" + local.name
+            adb("push", str(local), phone)
+            row = scan_fixture(phone, STORE, "_id:_display_name:is_music", local.name)
+            if not re.search(r"\bis_music=1\b", row):
+                raise RuntimeError(f"MediaStore did not classify the fixture as music: {row}")
 
     adb("logcat", "-c")
     launch(PACKAGE + "/com.example.dpadplayer.MainActivity")
@@ -260,14 +310,14 @@ def playback():
                    n.get("content-desc") == "Songs" and n.get("focused") == "true"])
     # One real physical key pair selects Songs even after a touch-mode startup.
     key("DPAD_CENTER")
-    until("the synthetic WAV in the Songs list",
-          lambda: any(FIXTURE in text(n).lower() and n.get("resource-id", "").endswith("/tv_item_title")
-                      for n in ui().iter("node")))
+    until("both synthetic tracks are in the Songs list",
+          lambda: all(any(name in text(n).lower() for n in by_id("tv_item_title", root))
+                      for name in (FIXTURE_A, FIXTURE_B)) if (root := ui()) is not None else False)
     # Songs gives the first track focus after its list loads. Activate through a real key pair.
     key("DPAD_CENTER")
     for attempt in range(3):
         try:
-            until("the app media session playing the WAV", lambda: music_session(3), seconds=8 if attempt < 2 else 18)
+            until("the app media session playing synthetic A", lambda: music_session(3, FIXTURE_A), seconds=8 if attempt < 2 else 18)
             break
         except RuntimeError:
             if attempt == 2:
@@ -278,7 +328,7 @@ def playback():
             key("DPAD_DOWN", "DPAD_CENTER")
     player_journey()
     check_crash(PACKAGE)
-    print("PASS: indexed synthetic WAV, opened Songs and player entirely via keypad.")
+    print("PASS: indexed two synthetic WAVs, opened Songs and player entirely via keypad.")
 
 
 def main():

@@ -26,6 +26,7 @@ class HomeFragment : Fragment() {
     data class MenuItem(val labelRes: Int, val iconRes: Int, val tag: String)
 
     private var lastFocusedPos = 0
+    private var needsInitialMenuFocus = true
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -35,6 +36,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         lastFocusedPos = viewModel.homeMenuFocusPos
+        needsInitialMenuFocus = true
         librarySummary = view.findViewById(R.id.tv_home_subtitle)
 
         val menuItems = listOf(
@@ -81,29 +83,48 @@ class HomeFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        needsInitialMenuFocus = true
         val recycler = view?.findViewById<RecyclerView>(R.id.recycler_menu) ?: return
         focusMenuItem(recycler)
     }
 
+    /**
+     * Android can launch in touch mode, including the first startup on a flip phone.
+     * requestFocus() cannot focus a non-touch-mode row then; the first physical OK's
+     * down event may be consumed only to leave touch mode. Explicitly enter keypad
+     * focus for the current menu row, before that physical key pair is dispatched.
+     */
+    internal fun ensureInitialKeypadFocus() {
+        val recycler = view?.findViewById<RecyclerView>(R.id.recycler_menu) ?: return
+        if (!needsInitialMenuFocus && !recycler.isInTouchMode) return
+        focusMenuItem(recycler)
+    }
+
     private fun focusMenuItem(recycler: RecyclerView) {
-        fun requestFocusNow() {
-            if (!isAdded || view == null || !isVisible) return
-            val child = recycler.findViewHolderForAdapterPosition(lastFocusedPos)?.itemView
-                ?: run {
-                    com.example.dpadplayer.dpad.RowStepper.focusRow(recycler, lastFocusedPos, R.id.clickable_item)
+        val owner = view ?: return
+        val host = activity as? MainActivity ?: return
+        val keyEpoch = host.lastKeyAt
+        var tries = 0
+        val focus = object : Runnable {
+            override fun run() {
+                if (view !== owner || !isAdded || !isResumed || host.lastKeyAt != keyEpoch) return
+                val count = recycler.adapter?.itemCount ?: 0
+                if (count == 0) return
+                val position = lastFocusedPos.coerceIn(0, count - 1)
+                val child = recycler.findViewHolderForAdapterPosition(position)?.itemView
+                val target = child?.findViewById<View>(R.id.clickable_item) ?: child
+                if (target?.requestFocusFromTouch() == true) {
+                    needsInitialMenuFocus = false
                     return
                 }
-            val target = child?.findViewById<View>(R.id.clickable_item) ?: child
-            target?.requestFocus()
-        }
-        if (recycler.isLaidOut) {
-            requestFocusNow()
-        } else {
-            recycler.post {
-                if (!isAdded || view == null || !isVisible) return@post
-                requestFocusNow()
+                if (child == null) recycler.scrollToPosition(position)
+                // Layout/window attachment may not have finished; no unbounded retries
+                // or retries across a later screen or physical key event.
+                if (++tries < 8) recycler.postDelayed(this, 40)
             }
         }
+        if (recycler.isLaidOut && isResumed) focus.run()
+        else recycler.post(focus)
     }
 
     private fun observeViewModel() {

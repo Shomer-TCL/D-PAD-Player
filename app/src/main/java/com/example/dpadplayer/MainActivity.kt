@@ -284,7 +284,11 @@ class MainActivity : AppCompatActivity() {
         if (!hasFocus) {
             pendingBackPress = pendingBackPress?.copy(entryId = null)
             nativePresses.clear()
-        } else redrawIfLookChanged()
+        } else {
+            redrawIfLookChanged()
+            (supportFragmentManager.findFragmentById(R.id.fragment_container) as? HomeFragment)
+                ?.ensureInitialKeypadFocus()
+        }
     }
 
     private fun handleStackBack(event: KeyEvent): Boolean {
@@ -321,6 +325,10 @@ class MainActivity : AppCompatActivity() {
         // The fixed labels and physical actions share the same dispatch. Player transport
         // keys are native commands, not focus movement across touchscreen icon buttons.
         val screen = supportFragmentManager.findFragmentById(R.id.fragment_container)
+        if (screen is HomeFragment && DpadKeys.isOk(event.keyCode) &&
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            screen.ensureInitialKeypadFocus()
+        }
         if (handleNativeKey(event, screen)) return true
         // Dispatch queue reordering before the focused row's own key listener.
         val queue = supportFragmentManager.findFragmentById(R.id.fragment_container) as? QueueFragment

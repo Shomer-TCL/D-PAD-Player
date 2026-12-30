@@ -25,7 +25,7 @@ def until(message, f, seconds=60):
     try:
         print("resumed:", [l.strip() for l in adb("shell", "dumpsys", "activity", "activities").splitlines()
                            if "ResumedActivity" in l][:1], flush=True)
-        print("screen:", [(n.get("resource-id", "").rsplit("/", 1)[-1], text(n)[:40] or n.get("content-desc", "")[:40])
+        print("screen:", [(n.get("resource-id", "").rsplit("/", 1)[-1], text(n)[:40] or n.get("content-desc", "")[:40], n.get("focused"))
                           for n in ui().iter("node") if text(n) or n.get("content-desc") or n.get("resource-id")][:40],
               flush=True)
     except Exception as error:
@@ -184,7 +184,7 @@ def player_journey():
     key("DPAD_CENTER")
     until("resume by physical OK", lambda: music_session(3), seconds=12)
     key("SOFT_LEFT")
-    until("Options menu opened", lambda: text_visible("Options"))
+    until("actual Options dialog opened", lambda: text_visible("View queue"))
     # Back cancels, without accidentally toggling the current player.
     key("BACK")
     until("Options closed and still playing", lambda: label("soft_center", "Pause"))
@@ -220,9 +220,10 @@ def playback():
     adb("logcat", "-c")
     launch(PACKAGE + "/com.example.dpadplayer.MainActivity")
     # A list, not the bare node: an ElementTree node with no children counts as false.
-    until("Songs on the home screen",
-                 lambda: [n for n in ui().iter("node") if text(n) == "Songs"])
-    # Home starts on Songs; select it with the keypad, not a touch.
+    until("Songs is focused at cold launch",
+          lambda: [n for n in by_id("clickable_item") if
+                   n.get("content-desc") == "Songs" and n.get("focused") == "true"])
+    # One real physical key pair selects Songs even after a touch-mode startup.
     key("DPAD_CENTER")
     until("the synthetic WAV in the Songs list",
           lambda: any(FIXTURE in text(n).lower() and n.get("resource-id", "").endswith("/tv_item_title")

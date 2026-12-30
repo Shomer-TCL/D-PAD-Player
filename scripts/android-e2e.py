@@ -182,11 +182,29 @@ def assert_native_geometry():
 
 
 def media_volume():
-    result = adb("shell", "media", "volume", "--stream", "3", "--get")
+    # The Android 11 default image may omit the old /system/bin/media wrapper.
+    # Read the actual stream using MediaSession's shell command or AudioService dump.
+    result = adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get", check=False)
     match = re.search(r"volume is\s+(\d+)\s+in range\s+\[(\d+)\.\.(\d+)\]", result, re.I)
-    if not match:
-        raise RuntimeError("Unable to read actual music stream volume: " + result)
-    return tuple(map(int, match.groups()))
+    if match:
+        return tuple(map(int, match.groups()))
+    dump = adb("shell", "dumpsys", "audio")
+    music = re.search(r"(?ms)^[ \t]*-\s*STREAM_MUSIC\b.*?(?=^[ \t]*-\s*STREAM_|\Z)", dump)
+    if music:
+        block = music.group(0)
+        low = re.search(r"(?m)^\s*Min:\s*(\d+)", block)
+        high = re.search(r"(?m)^\s*Max:\s*(\d+)", block)
+        current = re.search(r"(?m)^\s*Current:\s*(.+)$", block)
+        devices = re.search(r"(?m)^\s*Devices:\s*(.+)$", block)
+        if low and high and current:
+            indices = {device.strip().lower(): int(index) for device, index in
+                       re.findall(r"\(([^)]+)\)\s*:\s*(\d+)", current.group(1))}
+            device = devices.group(1).strip().lower() if devices else "speaker"
+            for name in (device, "speaker", "default"):
+                if name in indices:
+                    return indices[name], int(low.group(1)), int(high.group(1))
+    raise RuntimeError("Unable to read actual music stream volume: " + result +
+                       "\nSTREAM_MUSIC dump:\n" + (music.group(0)[:1600] if music else "not found"))
 
 
 def player_journey():

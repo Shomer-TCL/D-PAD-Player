@@ -184,7 +184,7 @@ class PlaybackService : Service() {
                 override fun onSkipToNext()        { next() }
                 override fun onSkipToPrevious()    { prev() }
                 override fun onStop()              { requestServiceStop(removeNotification = true) }
-                override fun onSeekTo(pos: Long)   { player.seekTo(pos); updatePlaybackState() }
+                override fun onSeekTo(pos: Long)   { this@PlaybackService.seekTo(pos) }
             })
             isActive = true
         }
@@ -206,6 +206,8 @@ class PlaybackService : Service() {
                     // around (to show the notification and allow resume) or shut
                     // down entirely to avoid wasted background work and battery.
                     stopPositionPolling()
+                    // Give the UI the exact paused position without keeping a polling loop alive.
+                    onPositionChanged?.invoke(player.currentPosition)
                     if (!isTransitioning && !player.playWhenReady && catalogPlayJob == null && shouldStopServiceWhenIdle()) {
                         // Remove the notification and stop the service so it no longer
                         // appears in the status bar and doesn't keep the process alive.
@@ -225,6 +227,17 @@ class PlaybackService : Service() {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && catalogPlayJob == null) next()
             }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                    // A seek can be adjusted asynchronously by the decoder. Publish its
+                    // real resulting position even when playback is paused.
+                    onPositionChanged?.invoke(player.currentPosition)
+                }
+            }
         })
 
         // Tracks are pushed in by MainActivity after binding; nothing to load here.
@@ -243,7 +256,7 @@ class PlaybackService : Service() {
             COMMAND_PREV       -> prev()
             COMMAND_SEEK_FWD   -> seekBy(configuredSeekStepMs())
             COMMAND_SEEK_BWD   -> seekBy(-configuredSeekStepMs())
-            COMMAND_SEEK_TO    -> { intent.getLongExtra(EXTRA_POSITION, 0).let { player.seekTo(it); updatePlaybackState() } }
+            COMMAND_SEEK_TO    -> seekTo(intent.getLongExtra(EXTRA_POSITION, 0))
             COMMAND_STOP       -> {
                 pausePlayback()
                 requestServiceStop(removeNotification = true)
@@ -274,8 +287,7 @@ class PlaybackService : Service() {
     private fun seekBy(deltaMs: Long) {
         val duration = player.duration.takeIf { it >= 0 } ?: Long.MAX_VALUE
         val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
-        player.seekTo(target)
-        updatePlaybackState()
+        seekTo(target)
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -655,8 +667,13 @@ class PlaybackService : Service() {
     }
 
     fun seekTo(positionMs: Long) {
-        player.seekTo(positionMs)
+        val duration = player.duration.takeIf { it >= 0 } ?: Long.MAX_VALUE
+        player.seekTo(positionMs.coerceIn(0L, duration))
         updatePlaybackState()
+        // ExoPlayer exposes the masked seek position immediately. A discontinuity
+        // listener above also publishes any decoder-adjusted position. Paused users
+        // must not have to resume playback to see where the D-pad moved them.
+        onPositionChanged?.invoke(player.currentPosition)
     }
 
     // Decide whether the service should stop when playback is not active.

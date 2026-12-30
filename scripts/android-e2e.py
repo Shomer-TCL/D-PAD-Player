@@ -35,11 +35,13 @@ def until(message, f, seconds=60):
 
 def ui():
     adb("shell", "rm", "-f", UI)
-    adb("shell", "uiautomator", "dump", UI, check=False)
+    status = adb("shell", "uiautomator", "dump", UI, check=False)
     raw = adb("exec-out", "cat", UI, check=False)
     try:
         root = ET.fromstring(raw)
     except ET.ParseError:
+        if status.strip():
+            print("uiautomator unavailable:", status.strip()[-220:], flush=True)
         return ET.Element("hierarchy")
     (OUT / "window.xml").write_text(raw, encoding="utf-8")
     return root
@@ -159,16 +161,31 @@ def assert_native_geometry():
 
 
 def player_journey():
+    # UIAutomator's dump waits for one idle second; the playing position updates
+    # continuously. Use the media session to verify live commands, and assert the
+    # actual UI tree while paused rather than guessing from an empty playing dump.
+    key("MEDIA_PLAY_PAUSE")
+    until("initial synthetic playback paused", lambda: music_session(2), seconds=12)
     # Library soft-right is Back; Home soft-right opens the current player.
     key("SOFT_RIGHT")
     until("home Player softkey", lambda: label("soft_right", "Player"))
     key("SOFT_RIGHT")
-    until("player Queue softkey", lambda: label("soft_right", "Queue"))
-    until("playing label", lambda: label("soft_center", "Pause"))
+    until("actual paused player screen", lambda:
+          label("soft_right", "Queue") and bool(by_id("player_surface")) and
+          any(FIXTURE in text(n).lower() for n in by_id("tv_title")))
+    until("paused player center displays Play", lambda: label("soft_center", "Play"))
     assert_native_geometry()
+    # No touch or focus adjustment: OK must both resume and pause on the player.
+    key("DPAD_CENTER")
+    until("resume by physical OK", lambda: music_session(3), seconds=12)
     key("DPAD_CENTER")
     until("pause by physical OK", lambda: music_session(2), seconds=12)
     until("center displays Play", lambda: label("soft_center", "Play"))
+    # A held physical OK toggles exactly once, not on each repeat or on both halves.
+    adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_CENTER")
+    until("held OK resumes once", lambda: music_session(3), seconds=12)
+    key("DPAD_CENTER")
+    until("short OK pauses again", lambda: music_session(2), seconds=12)
     def seconds_at_cursor():
         labels = by_id("tv_position")
         if not labels or ":" not in text(labels[0]):
@@ -181,21 +198,21 @@ def player_journey():
     after = until("directional forward seek by 15s", lambda: (v if (v := seconds_at_cursor()) >= before + 10 else None))
     key("DPAD_UP")
     until("directional backward seek", lambda: 0 <= seconds_at_cursor() <= after - 10)
-    key("DPAD_CENTER")
-    until("resume by physical OK", lambda: music_session(3), seconds=12)
     key("SOFT_LEFT")
     until("actual Options dialog opened", lambda: text_visible("View queue"))
-    # Back cancels, without accidentally toggling the current player.
     key("BACK")
-    until("Options closed and still playing", lambda: label("soft_center", "Pause"))
+    until("Options closed and player remains paused", lambda: label("soft_center", "Play"))
+    assert music_session(2)
     key("SOFT_RIGHT")
     until("queue entered", lambda: label("soft_right", "Back") and bool(by_id("recycler_queue")))
     key("SOFT_RIGHT")
     until("queue softkey restored on return", lambda: label("soft_right", "Queue"))
     key("MEDIA_PLAY_PAUSE")
+    until("media key resumes", lambda: music_session(3), seconds=12)
+    key("MEDIA_PLAY_PAUSE")
     until("the same media session paused by media key", lambda: music_session(2), seconds=12)
     assert_native_geometry()
-    print("PASS: 240x320 native softkeys, OK toggle, direct seek, options, queue and return.", flush=True)
+    print("PASS: 240x320 native softkeys, short/held OK toggle, direct seek, options, queue and return.", flush=True)
 
 
 def playback():

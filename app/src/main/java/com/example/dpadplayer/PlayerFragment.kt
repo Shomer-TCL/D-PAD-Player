@@ -81,8 +81,17 @@ class PlayerFragment : Fragment(), PageMenuHost {
         }
         viewModel.position.observe(viewLifecycleOwner) { pos ->
             if (!seekBarDragging) {
-                seekBar.progress = pos.coerceIn(0L, seekBar.max.toLong()).toInt()
-                tvPosition.text = formatMusicTime(pos)
+                val clamped = pos.coerceIn(0L, seekBar.max.toLong()).toInt()
+                // The service ticks at 500ms. Redrawing a second-level label twice
+                // and emitting an accessibility change for unchanged text is wasted work.
+                val displayed = formatMusicTime(pos)
+                if (tvPosition.text.toString() != displayed) tvPosition.text = displayed
+                if (seekBar.progress != clamped &&
+                    (viewModel.isPlaying.value != true ||
+                     kotlin.math.abs(seekBar.progress.toLong() - clamped.toLong()) >= 1000L ||
+                     clamped == seekBar.max)) {
+                    seekBar.progress = clamped
+                }
             }
         }
         viewModel.repeatMode.observe(viewLifecycleOwner) { updateModes() }

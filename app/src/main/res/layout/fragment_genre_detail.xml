@@ -9,7 +9,7 @@
     <!-- Header: back + genre name -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="32dp"
         android:background="?attr/colorSurfaceVariant"
         android:elevation="2dp">
 
@@ -20,8 +20,8 @@
             app:iconGravity="textStart"
             app:iconPadding="0dp"
             android:text=""
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:minWidth="0dp"
             android:paddingStart="0dp"
             android:paddingEnd="0dp"
@@ -36,7 +36,7 @@
             android:id="@+id/tv_genre_name"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textSize="15sp"
             android:textColor="?attr/colorOnSurface"
             android:textStyle="bold"
             android:maxLines="1"
@@ -71,8 +71,8 @@
             android:layout_height="match_parent"
             android:orientation="vertical"
             android:gravity="center"
-            android:paddingTop="24dp"
-            android:paddingBottom="24dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
             android:visibility="gone"
             android:focusable="false">
 

@@ -123,6 +123,7 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_main)
         PlaceKeeper.restore(this, savedInstanceState)
+        installSoftkeys()
 
         // Show HomeFragment as the root screen
         if (savedInstanceState == null) {
@@ -177,6 +178,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         pendingBackPress = pendingBackPress?.copy(entryId = null)
+        nativePresses.clear()
         val connection = registeredConnection
         registeredConnection = null
         detachPlaybackCallbacks()
@@ -186,14 +188,9 @@ class MainActivity : AppCompatActivity() {
 
     // ── Fragment navigation ────────────────────────────────────────────────────
 
-    /** Forward navigation enters from the right; popping returns from the left. */
+    /** Immediate native navigation, no offscreen animation work. */
     private fun beginHorizontalTransaction(): FragmentTransaction =
-        supportFragmentManager.beginTransaction().setCustomAnimations(
-            R.anim.slide_in_right,
-            R.anim.slide_out_left,
-            R.anim.slide_in_left,
-            R.anim.slide_out_right
-        )
+        supportFragmentManager.beginTransaction().setReorderingAllowed(true)
 
     fun openLibraryTab(tabIndex: Int) {
         viewModel.activeLibraryTab = tabIndex
@@ -284,8 +281,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) pendingBackPress = pendingBackPress?.copy(entryId = null)
-        else redrawIfLookChanged()
+        if (!hasFocus) {
+            pendingBackPress = pendingBackPress?.copy(entryId = null)
+            nativePresses.clear()
+        } else redrawIfLookChanged()
     }
 
     private fun handleStackBack(event: KeyEvent): Boolean {
@@ -319,22 +318,10 @@ class MainActivity : AppCompatActivity() {
         lastKeyAt = event.eventTime
         // Own both halves of a physical Back press when navigating the app stack.
         if (event.keyCode == KeyEvent.KEYCODE_BACK && handleStackBack(event)) return true
-        // Left soft key / Menu: open the focused row's menu, else the page menu.
-        // A focused text field keeps these keys.
-        if (DpadKeys.isMenu(event.keyCode) && !DpadKeys.isTextField(currentFocus)) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                openMenuForFocus()
-            }
-            return true
-        }
-        // Right soft key: Back, as in the other Shomer apps (no on-screen label; Menu is the left key).
-        // A focused text field keeps it.
-        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT && !DpadKeys.isTextField(currentFocus)) {
-            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && hasWindowFocus()) {
-                onBackPressedDispatcher.onBackPressed()
-            }
-            return true
-        }
+        // The fixed labels and physical actions share the same dispatch. Player transport
+        // keys are native commands, not focus movement across touchscreen icon buttons.
+        val screen = supportFragmentManager.findFragmentById(R.id.fragment_container)
+        if (handleNativeKey(event, screen)) return true
         // Dispatch queue reordering before the focused row's own key listener.
         val queue = supportFragmentManager.findFragmentById(R.id.fragment_container) as? QueueFragment
         if (queue?.handleQueueKey(event) == true) return true
@@ -342,33 +329,138 @@ class MainActivity : AppCompatActivity() {
         // Left/Right inside the Library pages switch tabs.
         if (libraryFragment()?.handleTabKey(event) == true) return true
 
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                // Media keys work from any screen
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayPause(); return true }
-                KeyEvent.KEYCODE_MEDIA_NEXT       -> { sendCmd("NEXT"); return true }
-                KeyEvent.KEYCODE_MEDIA_PREVIOUS   -> { sendCmd("PREV"); return true }
-            }
+        // The physical media keys share press ownership too. Never repeat a toggle.
+        val mediaCommand = when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "TOGGLE"
+            KeyEvent.KEYCODE_MEDIA_NEXT -> "NEXT"
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "PREV"
+            else -> null
+        }
+        if (mediaCommand != null) return ownNativePress(event, screen, false) {
+            performTransport(mediaCommand)
         }
         return super.dispatchKeyEvent(event)
     }
 
-    /**
-     * Row menu first: if focus sits in a list row that has a ⋮ menu button, press it.
-     * Otherwise ask the visible screen for its page menu. Otherwise do nothing.
-     */
+    private data class NativePress(
+        val device: Int, val downTime: Long, val owner: androidx.fragment.app.Fragment?,
+        val ownerView: View?, val focus: View?
+    )
+    private val nativePresses = mutableMapOf<Int, NativePress>()
+
+    private fun ownNativePress(event: KeyEvent, screen: androidx.fragment.app.Fragment?,
+                               focusSensitive: Boolean, action: () -> Unit): Boolean {
+        val code = event.keyCode
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
+                // A different press invalidates pending actions rather than replaying them on another screen.
+                nativePresses.clear()
+                if (hasWindowFocus() && !event.isCanceled) nativePresses[code] = NativePress(
+                    event.deviceId, event.downTime, screen, screen?.view,
+                    if (focusSensitive) currentFocus else null)
+            }
+            KeyEvent.ACTION_UP -> {
+                val press = nativePresses.remove(code)
+                if (press != null && press.device == event.deviceId && press.downTime == event.downTime &&
+                    press.owner === screen && press.ownerView === screen?.view &&
+                    (!focusSensitive || press.focus === currentFocus) && !event.isCanceled &&
+                    hasWindowFocus() && !supportFragmentManager.isStateSaved) action()
+            }
+        }
+        return true
+    }
+
+    private fun handleNativeKey(event: KeyEvent, screen: androidx.fragment.app.Fragment?): Boolean {
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            nativePresses.isNotEmpty() && code !in nativePresses) nativePresses.clear()
+        if (DpadKeys.isTextField(currentFocus) && code !in nativePresses) return false
+        if (DpadKeys.isMenu(code)) return ownNativePress(event, screen, screen !is PlayerFragment) { openMenuForFocus() }
+        if (code == KeyEvent.KEYCODE_SOFT_RIGHT) return ownNativePress(event, screen, false) { rightSoftAction() }
+        if (screen is ArtistDetailFragment &&
+            (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            return ownNativePress(event, screen, false) { screen.selectSongs(code == KeyEvent.KEYCODE_DPAD_RIGHT) }
+        }
+        val transport = if (screen is PlayerFragment) NativeMusicKeys.playerCommand(code) else null
+        if (transport != null) return ownNativePress(event, screen, false) { performTransport(transport) }
+        // A player press that began before a navigation change must not select a library row.
+        if (code in nativePresses) {
+            if (event.action == KeyEvent.ACTION_UP) nativePresses.remove(code)
+            return true
+        }
+        return false
+    }
+
+    private fun performTransport(command: String) {
+        if (command == "TOGGLE") togglePlayPause() else sendCmd(command)
+    }
+
+    private fun installSoftkeys() {
+        findViewById<View>(R.id.soft_left).setOnClickListener { openMenuForFocus() }
+        findViewById<View>(R.id.soft_center).setOnClickListener {
+            if (isPlayerVisible()) togglePlayPause() else currentFocus?.performClick()
+        }
+        findViewById<View>(R.id.soft_right).setOnClickListener { rightSoftAction() }
+        supportFragmentManager.addOnBackStackChangedListener { updateSoftkeys() }
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager,
+                                               f: androidx.fragment.app.Fragment) {
+                    updateSoftkeys()
+                }
+            }, false)
+        viewModel.isPlaying.observe(this) { updateSoftkeys() }
+        updateSoftkeys()
+    }
+
+    private fun updateSoftkeys() {
+        val screen = supportFragmentManager.findFragmentById(R.id.fragment_container)
+        findViewById<android.widget.TextView>(R.id.soft_left).setText(R.string.native_options)
+        findViewById<android.widget.TextView>(R.id.soft_center).setText(
+            if (screen is PlayerFragment) {
+                if (viewModel.isPlaying.value == true) R.string.cd_pause else R.string.cd_play
+            } else R.string.native_select)
+        findViewById<android.widget.TextView>(R.id.soft_right).setText(
+            when (screen) {
+                is PlayerFragment -> R.string.native_queue
+                is HomeFragment -> R.string.native_player
+                else -> R.string.cd_back
+            })
+    }
+
+    private fun rightSoftAction() {
+        when (supportFragmentManager.findFragmentById(R.id.fragment_container)) {
+            is PlayerFragment -> openQueue()
+            is HomeFragment -> openPlayer()
+            else -> onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
+    /** Contextual row actions, then section actions, then a useful common page menu. */
     private fun openMenuForFocus(): Boolean {
         val focused = currentFocus
         val row = focused?.let { listRowOf(it) }
         val rowMenu = row?.findViewById<View?>(R.id.btn_track_menu)
-        if (rowMenu != null && rowMenu.visibility == View.VISIBLE) {
-            return rowMenu.performClick()
-        }
+        if (rowMenu != null && rowMenu.visibility == View.VISIBLE) return rowMenu.performClick()
         val screen = supportFragmentManager.findFragmentById(R.id.fragment_container)
-        if (screen != null && screen.isVisible && screen is PageMenuHost) {
-            return screen.showPageMenu()
+        if (screen is PageMenuHost && screen.isVisible && screen.showPageMenu()) return true
+        val choices = mutableListOf<Pair<Int, () -> Unit>>(
+            R.string.native_player to { openPlayer() },
+            R.string.native_queue to { openQueue() },
+            R.string.menu_settings to { openSettings() },
+            R.string.native_rescan to { rescanLibrary() }
+        )
+        if (screen is LibraryFragment) {
+            choices.add(0, R.string.native_search to { screen.openSearchDialog() })
+            choices.add(1, R.string.native_sections to { screen.showTabPicker() })
         }
-        return false
+        focused?.contentDescription?.takeIf { it.isNotBlank() }?.toString()?.let { label ->
+            choices.add(0, R.string.native_label_details to { showTextDetails(R.string.native_label_details, label) })
+        }
+        android.app.AlertDialog.Builder(this).setTitle(R.string.native_options)
+            .setItems(choices.map { getString(it.first) }.toTypedArray()) { _, index -> choices[index].second() }
+            .setNegativeButton(android.R.string.cancel, null).show()
+        return true
     }
 
     /** The direct child of the nearest RecyclerView that contains [view], if any. */
@@ -395,6 +487,7 @@ class MainActivity : AppCompatActivity() {
         action: (() -> Unit)? = null
     ) {
         val bar = Snackbar.make(findViewById(android.R.id.content), text, Snackbar.LENGTH_LONG)
+        bar.setAnchorView(R.id.softkey_bar)
         if (actionLabel != null && action != null) {
             bar.setAction(actionLabel) { action() }
         }
@@ -491,15 +584,47 @@ class MainActivity : AppCompatActivity() {
         popup.menu.add(0, 1, 0, getString(R.string.menu_add_to_playlist))
         popup.menu.add(0, 2, 0, getString(R.string.menu_play_next))
         popup.menu.add(0, 3, 0, getString(R.string.menu_add_to_queue))
+        popup.menu.add(0, 4, 0, getString(R.string.native_details))
+        val library = libraryFragment()?.takeIf { it.isVisible }
+        if (library != null) {
+            popup.menu.add(0, 5, 0, getString(R.string.native_search))
+            popup.menu.add(0, 6, 0, getString(R.string.native_sections))
+        }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> showAddToPlaylistDialog(track)
                 2 -> playNext(track)
                 3 -> addToQueue(track)
+                4 -> showTrackDetails(track)
+                5 -> library?.openSearchDialog()
+                6 -> library?.showTabPicker()
             }
             true
         }
         popup.show()
+    }
+
+    /** Dialog scrolls with Up/Down and shows the complete text even for truncated compact rows. */
+    fun showTrackDetails(track: Track) {
+        showTextDetails(R.string.native_details, getString(R.string.native_details_text, track.title,
+            track.artist, track.album, track.albumArtist, track.genre, formatMusicTime(track.duration), track.filePath))
+    }
+
+    private fun showTextDetails(titleRes: Int, label: String) {
+        val details = android.widget.TextView(this).apply {
+            text = label
+            textSize = 14f
+            val pad = (10 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            addView(details)
+        }
+        android.app.AlertDialog.Builder(this).setTitle(titleRes)
+            .setView(scroll).setPositiveButton(android.R.string.ok, null)
+            .show().also { scroll.requestFocus() }
     }
 
     private fun showAddToPlaylistDialog(track: Track) {

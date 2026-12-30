@@ -1,7 +1,6 @@
 package com.example.dpadplayer
 
 import android.content.Context
-import android.util.Log
 import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -19,10 +18,10 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
         focused: View?
     ): Boolean {
         val position = getPosition(child)
-        val rvName = parent.context.resources.getResourceEntryName(parent.id)
-        Log.d("DPAD_FOCUS", "onRequestChildFocus pos=$position rv=$rvName focused=${runCatching { focused?.let { it.context.resources.getResourceEntryName(it.id) } }.getOrNull()}")
         if (position != RecyclerView.NO_POSITION) {
-            scrollToPosition(position)
+            if (child.top < parent.paddingTop || child.bottom > parent.height - parent.paddingBottom) {
+                scrollToPosition(position)
+            }
             onFocusPosition?.invoke(position)
         }
         return true
@@ -32,7 +31,6 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
         if (direction != View.FOCUS_DOWN && direction != View.FOCUS_UP) return null
 
         val rv = findOwnerRecyclerView(focused) ?: run {
-            Log.d("DPAD_FOCUS", "onInterceptFocusSearch: no owner RV found for ${focused.id}")
             return null
         }
 
@@ -43,7 +41,6 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
 
         val currentPos = rv.getChildAdapterPosition(itemView)
         if (currentPos == RecyclerView.NO_POSITION) {
-            Log.d("DPAD_FOCUS", "onInterceptFocusSearch: NO_POSITION for itemView")
             return null
         }
 
@@ -55,7 +52,6 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
 
         val itemCount = rv.adapter?.itemCount ?: return null
         if (nextPos < 0 || nextPos >= itemCount) {
-            Log.d("DPAD_FOCUS", "onInterceptFocusSearch: nextPos=$nextPos out of bounds (count=$itemCount) → boundary")
             // Allow default focus search to take over when we hit list bounds
             return null
         }
@@ -63,11 +59,9 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
         val nextView = findViewByPosition(nextPos) ?: run {
             // Next row not laid out yet: scroll it in and focus it after layout, so one
             // press still moves exactly one row instead of letting the platform jump.
-            Log.d("DPAD_FOCUS", "onInterceptFocusSearch: nextPos=$nextPos not yet laid out → step")
             return if (RowStepper.focusRow(rv, nextPos, R.id.clickable_item)) focused else null
         }
         val target = nextView.findViewById<View?>(R.id.clickable_item) ?: nextView
-        Log.d("DPAD_FOCUS", "onInterceptFocusSearch: $currentPos→$nextPos dir=${dirName(direction)} target=${target.id}")
         return target
     }
 
@@ -80,9 +74,4 @@ class FocusLinearLayoutManager(context: Context) : LinearLayoutManager(context) 
         return null
     }
 
-    private fun dirName(d: Int) = when (d) {
-        View.FOCUS_UP -> "UP"; View.FOCUS_DOWN -> "DOWN"
-        View.FOCUS_LEFT -> "LEFT"; View.FOCUS_RIGHT -> "RIGHT"
-        else -> d.toString()
-    }
 }

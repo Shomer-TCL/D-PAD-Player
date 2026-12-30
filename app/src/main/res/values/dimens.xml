@@ -14,16 +14,16 @@
     <dimen name="player_album_art_size">48dp</dimen>
     <dimen name="player_control_btn_height">48dp</dimen>
     <dimen name="player_control_btn_min_width">48dp</dimen>
-    <dimen name="player_padding_h">10dp</dimen>
+    <dimen name="player_padding_h">6dp</dimen>
     <dimen name="player_padding_v">6dp</dimen>
     <dimen name="player_seek_row_height">28dp</dimen>
     <dimen name="player_progress_height">3dp</dimen>
 
     <!-- Track list item -->
-    <dimen name="item_track_height">52dp</dimen>
-    <dimen name="item_track_art_size">40dp</dimen>
-    <dimen name="item_track_padding_h">10dp</dimen>
-    <dimen name="item_track_padding_v">6dp</dimen>
+    <dimen name="item_track_height">44dp</dimen>
+    <dimen name="item_track_art_size">28dp</dimen>
+    <dimen name="item_track_padding_h">6dp</dimen>
+    <dimen name="item_track_padding_v">4dp</dimen>
 
     <!-- Playing indicator bar -->
     <dimen name="playing_indicator_width">3dp</dimen>

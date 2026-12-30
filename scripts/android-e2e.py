@@ -138,7 +138,69 @@ def migrations():
     check_crash(PACKAGE)
     print("PASS: all three historical Room migrations.")
 
+def by_id(name, root=None):
+    if root is None:
+        root = ui()
+    return [n for n in root.iter("node") if n.get("resource-id", "").endswith("/" + name)]
+
+
+def label(name, value):
+    return any(text(n) == value for n in by_id(name))
+
+
+def assert_native_geometry():
+    root = ui()
+    for name in ("soft_left", "soft_center", "soft_right", "tv_title", "tv_position",
+                 "tv_duration", "btn_prev", "btn_play", "btn_next", "btn_rewind", "btn_forward"):
+        matches = by_id(name, root)
+        assert matches, f"Missing/wrapped out of the player: {name}"
+        bounds = list(map(int, re.findall(r"\d+", matches[0].get("bounds", ""))))
+        assert len(bounds) == 4 and 0 <= bounds[0] < bounds[2] <= 240 and 0 <= bounds[1] < bounds[3] <= 320, (name, bounds)
+
+
+def player_journey():
+    # Library soft-right is Back; Home soft-right opens the current player.
+    key("SOFT_RIGHT")
+    until("home Player softkey", lambda: label("soft_right", "Player"))
+    key("SOFT_RIGHT")
+    until("player Queue softkey", lambda: label("soft_right", "Queue"))
+    until("playing label", lambda: label("soft_center", "Pause"))
+    assert_native_geometry()
+    key("DPAD_CENTER")
+    until("pause by physical OK", lambda: music_session(2), seconds=12)
+    until("center displays Play", lambda: label("soft_center", "Play"))
+    def seconds_at_cursor():
+        labels = by_id("tv_position")
+        if not labels or ":" not in text(labels[0]):
+            return -1
+        minutes, seconds = map(int, text(labels[0]).split(":"))
+        return minutes * 60 + seconds
+    before = seconds_at_cursor()
+    assert before >= 0
+    key("DPAD_DOWN")
+    after = until("directional forward seek by 15s", lambda: (v if (v := seconds_at_cursor()) >= before + 10 else None))
+    key("DPAD_UP")
+    until("directional backward seek", lambda: 0 <= seconds_at_cursor() <= after - 10)
+    key("DPAD_CENTER")
+    until("resume by physical OK", lambda: music_session(3), seconds=12)
+    key("SOFT_LEFT")
+    until("Options menu opened", lambda: text_visible("Options"))
+    # Back cancels, without accidentally toggling the current player.
+    key("BACK")
+    until("Options closed and still playing", lambda: label("soft_center", "Pause"))
+    key("SOFT_RIGHT")
+    until("queue entered", lambda: label("soft_right", "Back") and bool(by_id("recycler_queue")))
+    key("SOFT_RIGHT")
+    until("queue softkey restored on return", lambda: label("soft_right", "Queue"))
+    key("MEDIA_PLAY_PAUSE")
+    until("the same media session paused by media key", lambda: music_session(2), seconds=12)
+    assert_native_geometry()
+    print("PASS: 240x320 native softkeys, OK toggle, direct seek, options, queue and return.", flush=True)
+
+
 def playback():
+    adb("shell", "wm", "size", "240x320")
+    adb("shell", "wm", "density", "160")
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "pm", "grant", PACKAGE, "android.permission.READ_EXTERNAL_STORAGE")
     with tempfile.TemporaryDirectory() as directory:
@@ -147,7 +209,7 @@ def playback():
         period = b"".join(struct.pack("<h", int(300 * math.sin(2 * math.pi * i / 40))) for i in range(40))
         with wave.open(str(local), "wb") as wav:
             wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-            wav.writeframes(period * (rate * 45 // 40))
+            wav.writeframes(period * (rate * 120 // 40))
         phone = "/sdcard/Music/" + local.name
         adb("shell", "mkdir", "-p", "/sdcard/Music")
         adb("push", str(local), phone)
@@ -158,9 +220,10 @@ def playback():
     adb("logcat", "-c")
     launch(PACKAGE + "/com.example.dpadplayer.MainActivity")
     # A list, not the bare node: an ElementTree node with no children counts as false.
-    menu = until("Songs on the home screen",
+    until("Songs on the home screen",
                  lambda: [n for n in ui().iter("node") if text(n) == "Songs"])
-    tap_node(menu[0])
+    # Home starts on Songs; select it with the keypad, not a touch.
+    key("DPAD_CENTER")
     until("the synthetic WAV in the Songs list",
           lambda: any(FIXTURE in text(n).lower() and n.get("resource-id", "").endswith("/tv_item_title")
                       for n in ui().iter("node")))
@@ -177,10 +240,9 @@ def playback():
             print("focused:", [(n.get("resource-id", "").rsplit("/", 1)[-1], text(n)[:40], n.get("class", "").rsplit(".", 1)[-1])
                                for n in ui().iter("node") if n.get("focused") == "true"], flush=True)
             key("DPAD_DOWN", "DPAD_CENTER")
-    key("MEDIA_PLAY_PAUSE")
-    until("the same media session paused by a media key", lambda: music_session(2), seconds=12)
+    player_journey()
     check_crash(PACKAGE)
-    print("PASS: indexed synthetic WAV, opened Songs, played via D-pad and paused via a media key.")
+    print("PASS: indexed synthetic WAV, opened Songs and player entirely via keypad.")
 
 
 def main():

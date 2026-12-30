@@ -1,416 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:orientation="vertical"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:id="@+id/player_surface"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_horizontal"
+    android:focusable="true" android:focusableInTouchMode="true"
+    android:descendantFocusability="blocksDescendants"
     android:background="?attr/colorSurface">
 
-    <LinearLayout
-        android:orientation="horizontal"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:gravity="center_vertical"
-        android:paddingStart="4dp"
-        android:paddingEnd="8dp"
-        android:background="?attr/colorSurfaceVariant"
-        android:elevation="2dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_back"
-            style="@style/Widget.MaterialComponents.Button.TextButton.Icon"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:minWidth="0dp"
-            android:paddingStart="0dp"
-            android:paddingEnd="0dp"
-            android:text=""
-            android:focusable="true"
-            android:focusableInTouchMode="false"
-            android:nextFocusRight="@id/btn_queue"
-            android:nextFocusDown="@id/seek_bar"
-            android:contentDescription="@string/cd_back_to_library"
-            app:icon="@drawable/ic_arrow_back"
-            app:iconGravity="textStart"
-            app:iconPadding="0dp" />
-
-        <TextView
-            android:id="@+id/tv_track_counter"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text=""
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorOnSurface"
-            android:gravity="center"
-            android:singleLine="true"
-            android:ellipsize="end" />
-
-        <TextView
-            android:id="@+id/tv_sleep_timer_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:text=""
-            android:textAppearance="?attr/textAppearanceLabelSmall"
-            android:textColor="?android:attr/textColorSecondary"
-            android:singleLine="true"
-            android:ellipsize="end" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_queue"
-            style="@style/Widget.MaterialComponents.Button.TextButton.Icon"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:minWidth="0dp"
-            android:paddingStart="0dp"
-            android:paddingEnd="0dp"
-            android:text=""
-            android:focusable="true"
-            android:focusableInTouchMode="false"
-            android:nextFocusLeft="@id/btn_back"
-            android:nextFocusDown="@id/seek_bar"
-            android:contentDescription="@string/cd_view_queue"
-            app:icon="@drawable/ic_playlist_play"
-            app:iconGravity="textStart"
-            app:iconPadding="0dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="32dp"
+        android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:background="?attr/colorSurfaceVariant">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:text="@string/native_now_playing"
+            android:textStyle="bold" android:textSize="15sp" android:singleLine="true"
+            android:ellipsize="end" android:textColor="?attr/colorOnSurface"/>
+        <TextView android:id="@+id/tv_track_counter" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:textSize="12sp"
+            android:singleLine="true" android:textColor="?attr/colorOnSurfaceVariant"/>
     </LinearLayout>
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="5"
-        android:layout_marginStart="20dp"
-        android:layout_marginEnd="20dp"
-        android:layout_marginTop="14dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/player_art_background"
-        android:clipToOutline="true"
-        android:elevation="6dp">
-
-        <ImageView
-            android:id="@+id/album_art"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="centerCrop"
-            android:src="@drawable/ic_music_note"
-            android:importantForAccessibility="no" />
-
-    </FrameLayout>
-
-    <LinearLayout
-        android:orientation="vertical"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="6"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="10dp"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:id="@+id/tv_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/msg_no_track_playing"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
-            android:textStyle="bold"
-            android:textColor="?attr/colorOnSurface"
-            android:singleLine="true"
-            android:ellipsize="marquee"
-            android:marqueeRepeatLimit="marquee_forever"
-            android:gravity="center"
-            android:focusable="false" />
-
-        <TextView
-            android:id="@+id/tv_artist"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text=""
-            android:textAppearance="?attr/textAppearanceBodyLarge"
-            android:textColor="?attr/colorPrimary"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:gravity="center" />
-
-        <TextView
-            android:id="@+id/tv_album"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text=""
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:gravity="center" />
-
-        <LinearLayout
-            android:orientation="horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:id="@+id/tv_position"
-                android:layout_width="wrap_content"
-                android:minWidth="42dp"
-                android:maxLines="1"
-                android:layout_height="wrap_content"
-                android:text="0:00"
-                android:textAppearance="?attr/textAppearanceLabelSmall"
-                android:textColor="?attr/colorOnSurface"
-                android:gravity="start" />
-
-            <SeekBar
-                android:id="@+id/seek_bar"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusUp="@id/btn_back"
-                android:nextFocusDown="@id/btn_play" />
-
-            <TextView
-                android:id="@+id/tv_duration"
-                android:layout_width="wrap_content"
-                android:minWidth="42dp"
-                android:maxLines="1"
-                android:layout_height="wrap_content"
-                android:text="0:00"
-                android:textAppearance="?attr/textAppearanceLabelSmall"
-                android:textColor="?attr/colorOnSurface"
-                android:gravity="end" />
+    <!-- Metadata is allotted remaining space, never the fixed transport area. Full text also lives in Options > Track details. -->
+    <ScrollView android:id="@+id/player_metadata_scroll"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:fillViewport="true" android:focusable="false" android:overScrollMode="never">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="center_vertical"
+            android:padding="6dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:padding="6dp"
+                android:background="@drawable/native_card">
+                <ImageView android:id="@+id/album_art" android:layout_width="52dp"
+                    android:layout_height="52dp" android:scaleType="centerCrop"
+                    android:src="@drawable/ic_music_note" android:importantForAccessibility="no"/>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical" android:paddingStart="8dp">
+                    <TextView android:id="@+id/tv_title" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:textSize="15sp"
+                        android:textStyle="bold" android:maxLines="2" android:ellipsize="end"
+                        android:textColor="?attr/colorOnSurface" android:text="@string/msg_no_track_playing"/>
+                    <TextView android:id="@+id/tv_artist" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:textSize="12sp"
+                        android:maxLines="1" android:ellipsize="end" android:textColor="?attr/colorPrimary"/>
+                    <TextView android:id="@+id/tv_album" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:textSize="12sp"
+                        android:maxLines="1" android:ellipsize="end" android:textColor="?attr/colorOnSurfaceVariant"/>
+                </LinearLayout>
+            </LinearLayout>
+            <TextView android:id="@+id/tv_playback_modes" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:gravity="center" android:textSize="12sp"
+                android:textColor="?attr/colorOnSurfaceVariant" android:paddingTop="3dp"/>
+            <TextView android:id="@+id/tv_sleep_timer_status" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:gravity="center" android:textSize="12sp"
+                android:textColor="?attr/colorOnSurfaceVariant" android:visibility="gone"/>
         </LinearLayout>
+    </ScrollView>
 
-        <!-- Transport row: rewind | prev | play | next | forward -->
-        <LinearLayout
-            android:orientation="horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="12dp"
-            android:gravity="center">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_rewind"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_forward"
-                android:nextFocusRight="@id/btn_prev"
-                android:nextFocusUp="@id/seek_bar"
-                android:nextFocusDown="@id/btn_shuffle"
-                android:contentDescription="@string/cd_skip_back"
-                app:icon="@drawable/ic_fast_rewind"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_prev"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_rewind"
-                android:nextFocusRight="@id/btn_play"
-                android:nextFocusUp="@id/seek_bar"
-                android:nextFocusDown="@id/btn_shuffle"
-                android:contentDescription="@string/cd_previous_track"
-                app:icon="@drawable/ic_skip_previous"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_play"
-                style="@style/Widget.MaterialComponents.Button.Icon"
-                android:layout_width="0dp"
-                android:layout_height="60dp"
-                android:layout_weight="1.2"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_prev"
-                android:nextFocusRight="@id/btn_next"
-                android:nextFocusUp="@id/seek_bar"
-                android:nextFocusDown="@id/btn_shuffle"
-                android:contentDescription="@string/cd_play"
-                app:icon="@drawable/ic_play"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_next"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_play"
-                android:nextFocusRight="@id/btn_forward"
-                android:nextFocusUp="@id/seek_bar"
-                android:nextFocusDown="@id/btn_speed"
-                android:contentDescription="@string/cd_next_track"
-                app:icon="@drawable/ic_skip_next"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_forward"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_next"
-                android:nextFocusRight="@id/btn_rewind"
-                android:nextFocusUp="@id/seek_bar"
-                android:nextFocusDown="@id/btn_equalizer"
-                android:contentDescription="@string/cd_skip_forward"
-                app:icon="@drawable/ic_fast_forward"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingStart="6dp" android:paddingEnd="6dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="30dp"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/tv_position" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="0:00" android:textSize="12sp"
+                android:textColor="?attr/colorOnSurface"/>
+            <SeekBar android:id="@+id/seek_bar" android:layout_width="0dp"
+                android:layout_weight="1" android:layout_height="match_parent" android:focusable="false"
+                android:contentDescription="@string/native_seek"/>
+            <TextView android:id="@+id/tv_duration" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="0:00" android:textSize="12sp"
+                android:textColor="?attr/colorOnSurface"/>
         </LinearLayout>
-
-        <!-- Secondary row: shuffle | repeat | sleep | speed | equalizer -->
-        <LinearLayout
-            android:orientation="horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:gravity="center">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_shuffle"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_equalizer"
-                android:nextFocusRight="@id/btn_repeat"
-                android:nextFocusUp="@id/btn_play"
-                android:contentDescription="@string/cd_shuffle_off"
-                app:icon="@drawable/ic_shuffle_off"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_repeat"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_shuffle"
-                android:nextFocusRight="@id/btn_sleep_timer"
-                android:nextFocusUp="@id/btn_prev"
-                android:contentDescription="@string/cd_repeat_off"
-                app:icon="@drawable/ic_repeat_off"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_sleep_timer"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_repeat"
-                android:nextFocusRight="@id/btn_speed"
-                android:nextFocusUp="@id/btn_rewind"
-                android:contentDescription="@string/cd_sleep_timer"
-                app:icon="@drawable/ic_timer"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_speed"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_sleep_timer"
-                android:nextFocusRight="@id/btn_equalizer"
-                android:nextFocusUp="@id/btn_next"
-                android:contentDescription="@string/cd_playback_speed"
-                app:icon="@drawable/ic_speed"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_equalizer"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton.Icon"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:minWidth="0dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:text=""
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                android:nextFocusLeft="@id/btn_speed"
-                android:nextFocusRight="@id/btn_shuffle"
-                android:nextFocusUp="@id/btn_forward"
-                android:contentDescription="@string/cd_equalizer"
-                app:icon="@drawable/ic_equalizer"
-                app:iconGravity="textStart"
-                app:iconPadding="0dp" />
-
+        <!-- Transport is one physical D-pad surface. Buttons stay clickable for touch/accessibility. -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="38dp"
+            android:gravity="center" android:layoutDirection="ltr">
+            <com.google.android.material.button.MaterialButton android:id="@+id/btn_prev"
+                style="@style/Widget.DPadPlayer.Transport" android:layout_weight="1"
+                android:text="@string/native_previous" android:contentDescription="@string/cd_previous_track"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/btn_play"
+                style="@style/Widget.DPadPlayer.Transport" android:layout_weight="1.2"
+                android:text="@string/cd_play" android:contentDescription="@string/cd_play"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/btn_next"
+                style="@style/Widget.DPadPlayer.Transport" android:layout_weight="1"
+                android:text="@string/native_next" android:contentDescription="@string/cd_next_track"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="30dp"
+            android:gravity="center" android:layoutDirection="ltr">
+            <com.google.android.material.button.MaterialButton android:id="@+id/btn_rewind"
+                style="@style/Widget.DPadPlayer.Transport" android:layout_weight="1"
+                android:contentDescription="@string/cd_skip_back"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/btn_forward"
+                style="@style/Widget.DPadPlayer.Transport" android:layout_weight="1"
+                android:contentDescription="@string/cd_skip_forward"/>
         </LinearLayout>
     </LinearLayout>
-
 </LinearLayout>

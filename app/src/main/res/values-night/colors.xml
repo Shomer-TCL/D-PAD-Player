@@ -7,6 +7,7 @@
     <color name="launcher_background">#1A73E8</color>
 
     <!-- Shomer (default): dark slate page, #161B22 cards, one blue accent. -->
+    <color name="shomer_bar">#161B22</color>
     <color name="shomer_page">#0B0E13</color>
     <color name="shomer_card">#161B22</color>
     <color name="shomer_line">#232A35</color>

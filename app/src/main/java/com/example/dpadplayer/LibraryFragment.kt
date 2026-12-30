@@ -89,6 +89,7 @@ class LibraryFragment : Fragment() {
                 }
                 Log.d("DPAD_FOCUS", "ViewPager onPageSelected: position=$position (old activeTabPosition=${viewModel.activeLibraryTab})")
                 viewModel.activeLibraryTab = position
+                view.findViewById<TextView>(R.id.tv_app_title).text = tabTitles.getOrNull(position) ?: getString(R.string.home_title)
                 requestFocusForTab(position)
             }
         })
@@ -164,7 +165,7 @@ class LibraryFragment : Fragment() {
         viewPager.visibility = View.VISIBLE
     }
 
-    private fun showTabPicker() {
+    internal fun showTabPicker() {
         val current = (viewModel.activeLibraryTab.takeIf { it >= 0 } ?: viewPager.currentItem)
         android.app.AlertDialog.Builder(requireContext())
             .setTitle(R.string.cd_switch_tabs)
@@ -201,15 +202,15 @@ class LibraryFragment : Fragment() {
     fun selectTab(index: Int) {
         if (::viewPager.isInitialized) {
             viewModel.activeLibraryTab = index
-            viewPager.setCurrentItem(index, true)
+            viewPager.setCurrentItem(index, false)
         }
     }
 
     private fun styleTabViews() {
         tabLayout.post {
             val tabStrip = tabLayout.getChildAt(0) as? ViewGroup ?: return@post
-            val horizontalMargin = (4 * resources.displayMetrics.density).toInt()
-            val verticalMargin = (4 * resources.displayMetrics.density).toInt()
+            val horizontalMargin = (2 * resources.displayMetrics.density).toInt()
+            val verticalMargin = (1 * resources.displayMetrics.density).toInt()
             for (i in 0 until tabStrip.childCount) {
                 val tabView = tabStrip.getChildAt(i)
                 applyTopBarTabFocusBackground(tabView)
@@ -269,7 +270,7 @@ class LibraryFragment : Fragment() {
         }
     }
 
-    private fun openSearchDialog() {
+    internal fun openSearchDialog() {
         val current = viewModel.searchQuery.value.orEmpty()
         val input = EditText(requireContext()).apply {
             setText(current)

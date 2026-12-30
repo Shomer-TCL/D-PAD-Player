@@ -24,12 +24,16 @@ class TrackAdapter(
 
     private var selectedIndex = -1
     private var itemKeys: List<Any> = items.map { it.uri }
+    private var sourceIndex = UniqueSourceIndex(items.map { it.uri })
+    private val selectionPayload = Any()
+    private fun rebuildSourceIndex() { sourceIndex = UniqueSourceIndex(items.map { it.uri }) }
 
     /** Called from outside to bind a popup-menu handler. */
     var menuClickListener: ((anchor: View, track: Track, index: Int) -> Unit)? = onMenuClick
 
     fun updateTracks(newItems: List<Track>, stableKeys: List<Any> = newItems.map { it.uri }) {
         require(stableKeys.size == newItems.size)
+        if (items === newItems && itemKeys == stableKeys) return
         if (isQueue) {
             // Keep holders/focus for metadata-only refreshes, including repeated tracks in a queue.
             // Reorders already notifyItemMoved via moveItem; replacements with changed identities still
@@ -37,6 +41,7 @@ class TrackAdapter(
             if (itemKeys == stableKeys) {
                 val oldItems = items
                 items = newItems.toList()
+                rebuildSourceIndex()
                 items.indices.forEach { index ->
                     if (oldItems[index] !== items[index]) notifyItemChanged(index)
                 }
@@ -44,6 +49,7 @@ class TrackAdapter(
             }
             items = newItems.toList()
             itemKeys = stableKeys.toList()
+            rebuildSourceIndex()
             notifyDataSetChanged()
             return
         }
@@ -55,29 +61,21 @@ class TrackAdapter(
         })
         items = newItems
         itemKeys = stableKeys.toList()
+        rebuildSourceIndex()
         diff.dispatchUpdatesTo(this)
     }
 
     /** Map the active source to this adapter, never to a position in a different queue. */
-    fun indexForSource(uri: android.net.Uri?): Int {
-        if (uri == null) return -1
-        var found = -1
-        items.forEachIndexed { index, item ->
-            if (item.uri == uri) {
-                if (found != -1) return -1
-                found = index
-            }
-        }
-        return found
-    }
+    fun indexForSource(uri: android.net.Uri?): Int = sourceIndex.position(uri)
 
     fun setSelectedSource(uri: android.net.Uri?) = setSelectedIndex(indexForSource(uri))
 
     fun setSelectedIndex(index: Int) {
         val old = selectedIndex
+        if (old == index) return
         selectedIndex = index
-        if (old in items.indices) notifyItemChanged(old)
-        if (index in items.indices) notifyItemChanged(index)
+        if (old in items.indices) notifyItemChanged(old, selectionPayload)
+        if (index in items.indices) notifyItemChanged(index, selectionPayload)
     }
 
     fun itemAt(index: Int): Track? = items.getOrNull(index)
@@ -90,6 +88,7 @@ class TrackAdapter(
         mutable.add(to, moved)
         items = mutable
         itemKeys = itemKeys.toMutableList().apply { add(to, removeAt(from)) }
+        rebuildSourceIndex()
         notifyItemMoved(from, to)
         return true
     }
@@ -188,12 +187,22 @@ class TrackAdapter(
 
         // Load album art thumbnail; fall back to music note placeholder
         Glide.with(holder.itemView)
-            .load(track.albumArtUri)
+            .load(track.albumArtUri).override(64, 64)
             .placeholder(R.drawable.ic_music_note)
             .error(R.drawable.ic_music_note)
             .fallback(R.drawable.ic_music_note)
             .into(holder.art)
 
+        holder.itemView.findViewById<View?>(R.id.clickable_item)?.announceRow(track.title, holder.artist.text)
+        bindSelection(holder, position)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === selectionPayload }) bindSelection(holder, position)
+        else super.onBindViewHolder(holder, position, payloads)
+    }
+
+    private fun bindSelection(holder: VH, position: Int) {
         val isActive = position == selectedIndex
         // Activate only the clickable_item overlay (not the whole row or menuBtn)
         // so the "now playing" highlight covers exactly what the focus highlight covers.
@@ -205,7 +214,6 @@ class TrackAdapter(
         }
         holder.indicator.visibility = if (isActive) View.VISIBLE else View.INVISIBLE
 
-        clickableItem?.announceRow(track.title, holder.artist.text)
         if (isActive) {
             clickableItem?.stateDescription = holder.itemView.context.getString(R.string.cd_now_playing_indicator)
         } else {
@@ -215,10 +223,5 @@ class TrackAdapter(
 
     override fun getItemCount() = items.size
 
-    private fun formatMs(ms: Long): String {
-        val totalSec = ms / 1000
-        val min = totalSec / 60
-        val sec = totalSec % 60
-        return "%d:%02d".format(min, sec)
-    }
+    private fun formatMs(ms: Long): String = formatMusicTime(ms)
 }

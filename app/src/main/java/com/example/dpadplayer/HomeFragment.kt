@@ -43,6 +43,9 @@ class HomeFragment : Fragment() {
             MenuItem(R.string.menu_artists,   R.drawable.ic_account_circle,"artists"),
             MenuItem(R.string.menu_genres,    R.drawable.ic_genre,         "genres"),
             MenuItem(R.string.menu_playlists, R.drawable.ic_queue_music,   "playlists"),
+            MenuItem(R.string.native_folders, R.drawable.ic_folder, "folders"),
+            MenuItem(R.string.native_recent, R.drawable.ic_history, "recent"),
+            MenuItem(R.string.native_most, R.drawable.ic_star, "most"),
             MenuItem(R.string.menu_settings,  R.drawable.ic_more_vert,     "settings"),
         )
 
@@ -60,6 +63,9 @@ class HomeFragment : Fragment() {
                 "artists"   -> (activity as? MainActivity)?.openLibraryTab(2)
                 "genres"    -> (activity as? MainActivity)?.openLibraryTab(3)
                 "playlists" -> (activity as? MainActivity)?.openLibraryTab(4)
+                "folders"   -> (activity as? MainActivity)?.openLibraryTab(5)
+                "recent"    -> (activity as? MainActivity)?.openLibraryTab(6)
+                "most"      -> (activity as? MainActivity)?.openLibraryTab(7)
                 "settings"  -> (activity as? MainActivity)?.openSettings()
             }
         }
@@ -83,7 +89,10 @@ class HomeFragment : Fragment() {
         fun requestFocusNow() {
             if (!isAdded || view == null || !isVisible) return
             val child = recycler.findViewHolderForAdapterPosition(lastFocusedPos)?.itemView
-                ?: recycler.findViewHolderForAdapterPosition(0)?.itemView
+                ?: run {
+                    com.example.dpadplayer.dpad.RowStepper.focusRow(recycler, lastFocusedPos, R.id.clickable_item)
+                    return
+                }
             val target = child?.findViewById<View>(R.id.clickable_item) ?: child
             target?.requestFocus()
         }
@@ -142,8 +151,8 @@ class HomeMenuAdapter(
 
         init {
             applyItemFocusBackground(clickable)
-            clickable.setOnClickListener { onClick(items[bindingAdapterPosition]) }
-            clickable.setupDpadItem { onClick(items[bindingAdapterPosition]) }
+            clickable.setOnClickListener { items.getOrNull(bindingAdapterPosition)?.let(onClick) }
+            clickable.setupDpadItem { items.getOrNull(bindingAdapterPosition)?.let(onClick) }
         }
     }
 

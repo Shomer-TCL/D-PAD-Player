@@ -8,4 +8,5 @@
     <attr name="rowFocusText" format="color" />
     <attr name="rowFocusSub" format="color" />
     <attr name="rowFocusAccent" format="color" />
+<attr name="nativeBar" format="color"/>
 </resources>

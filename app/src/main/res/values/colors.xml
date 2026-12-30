@@ -4,6 +4,7 @@
     <color name="launcher_background">#1A73E8</color>
 
     <!-- Shomer (default): the light bluish white page of all Shomer apps; the dark one is in values-night. -->
+    <color name="shomer_bar">#CFDFF0</color>
     <color name="shomer_page">#E2ECF7</color>
     <color name="shomer_card">#F1F7FD</color>
     <color name="shomer_line">#BFD1E6</color>

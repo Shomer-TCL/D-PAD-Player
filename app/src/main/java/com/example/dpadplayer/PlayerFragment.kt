@@ -1,291 +1,164 @@
 package com.example.dpadplayer
 
 import android.os.Bundle
-import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
-import com.bumptech.glide.Glide
-import androidx.core.content.ContextCompat
+import android.net.Uri
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import com.bumptech.glide.Glide
 import com.example.dpadplayer.dpad.PageMenuHost
 import com.google.android.material.button.MaterialButton
-import kotlin.math.roundToInt
 
 /**
- * Full now-playing screen.
- * Back button + D-pad BACK key return to LibraryFragment.
- * D-pad LEFT/RIGHT on seekbar scrubs by the configured seek/skip duration.
+ * Native keypad now-playing surface. Physical key dispatch is owned by MainActivity,
+ * not whichever touch control happened to gain focus. Its labelled Options menu
+ * preserves the secondary controls without crowding the 240×320 display.
  */
 class PlayerFragment : Fragment(), PageMenuHost {
-
     private val viewModel: MusicViewModel by activityViewModels()
-
-    private lateinit var btnBack: MaterialButton
-    private lateinit var btnQueue: MaterialButton
-    private lateinit var tvTrackCounter: TextView
-    private lateinit var tvSleepTimerStatus: TextView
     private lateinit var albumArt: ImageView
     private lateinit var tvTitle: TextView
     private lateinit var tvArtist: TextView
     private lateinit var tvAlbum: TextView
+    private lateinit var tvTrackCounter: TextView
+    private lateinit var tvSleepTimerStatus: TextView
+    private lateinit var tvModes: TextView
     private lateinit var tvPosition: TextView
     private lateinit var tvDuration: TextView
     private lateinit var seekBar: SeekBar
-    private lateinit var btnShuffle: MaterialButton
-    private lateinit var btnRepeat: MaterialButton
-    private lateinit var btnRewind: MaterialButton
-    private lateinit var btnPrev: MaterialButton
     private lateinit var btnPlay: MaterialButton
-    private lateinit var btnNext: MaterialButton
+    private lateinit var btnRewind: MaterialButton
     private lateinit var btnForward: MaterialButton
-    private lateinit var btnSleepTimer: MaterialButton
-    private lateinit var btnSpeed: MaterialButton
-    private lateinit var btnEqualizer: MaterialButton
-
     private var seekBarDragging = false
+    private var boundArt: Uri? = null
 
-    override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
-    ): View = inflater.inflate(R.layout.fragment_player, container, false)
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
+        inflater.inflate(R.layout.fragment_player, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        btnBack        = view.findViewById(R.id.btn_back)
-        btnQueue       = view.findViewById(R.id.btn_queue)
+        albumArt = view.findViewById(R.id.album_art)
+        tvTitle = view.findViewById(R.id.tv_title)
+        tvArtist = view.findViewById(R.id.tv_artist)
+        tvAlbum = view.findViewById(R.id.tv_album)
         tvTrackCounter = view.findViewById(R.id.tv_track_counter)
         tvSleepTimerStatus = view.findViewById(R.id.tv_sleep_timer_status)
-        albumArt       = view.findViewById(R.id.album_art)
-        tvTitle        = view.findViewById(R.id.tv_title)
-        tvArtist       = view.findViewById(R.id.tv_artist)
-        tvAlbum        = view.findViewById(R.id.tv_album)
-        tvPosition     = view.findViewById(R.id.tv_position)
-        tvDuration     = view.findViewById(R.id.tv_duration)
-        seekBar        = view.findViewById(R.id.seek_bar)
-        btnShuffle     = view.findViewById(R.id.btn_shuffle)
-        btnRepeat      = view.findViewById(R.id.btn_repeat)
-        btnRewind      = view.findViewById(R.id.btn_rewind)
-        btnPrev        = view.findViewById(R.id.btn_prev)
-        btnPlay        = view.findViewById(R.id.btn_play)
-        btnNext        = view.findViewById(R.id.btn_next)
-        btnForward     = view.findViewById(R.id.btn_forward)
-        btnSleepTimer  = view.findViewById(R.id.btn_sleep_timer)
-        btnSpeed       = view.findViewById(R.id.btn_speed)
-        btnEqualizer   = view.findViewById(R.id.btn_equalizer)
-
-        btnBack.setOnClickListener { navigateBack() }
-        applyPlayerControlFocusBackground(btnBack)
-        btnBack.setupDpadItem(onFocusChanged = materialButtonFocusChangeHandler(btnBack)) {
-            navigateBack()
-        }
-
-        btnQueue.setOnClickListener { (activity as? MainActivity)?.openQueue() }
-        applyPlayerControlFocusBackground(btnQueue)
-        btnQueue.setupDpadItem(onFocusChanged = materialButtonFocusChangeHandler(btnQueue)) {
-            (activity as? MainActivity)?.openQueue()
-        }
-        setupButtons()
-        setupSeekBar()
-        observeViewModel()
-        updateSkipDescriptions()
-        refreshSleepTimerStatus((activity as? MainActivity)?.sleepTimerRemainingMs() ?: -1L)
-
-        // Apply focus styling to all transport buttons
-        listOf(btnShuffle, btnRepeat, btnRewind, btnPrev, btnPlay, btnNext, btnForward, btnSleepTimer, btnSpeed, btnEqualizer).forEach { btn ->
-            applyPlayerControlFocusBackground(btn)
-            btn.setupDpadItem(onFocusChanged = materialButtonFocusChangeHandler(btn)) {
-                btn.performClick()
-            }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // Only seed focus the first time; otherwise returning from a dialog
-        // or the queue screen would yank focus away from whatever the user chose.
-        if (seekBar.findFocus() == null && albumArt.findFocus() == null) {
-            btnPlay.requestFocus()
-        }
-        refreshNowPlaying()
-        updateSkipDescriptions()
-    }
-
-    // ── Back navigation ───────────────────────────────────────────────────────
-
-    fun navigateBack() {
-        parentFragmentManager.popBackStack()
-    }
-
-    // ── Page menu (left soft key / Menu) ──────────────────────────────────────
-
-    /** Shortcuts to the player's secondary actions; each runs the same code as its button. */
-    override fun showPageMenu(): Boolean {
-        val root = view ?: return false
-        val anchor = root.findFocus() ?: btnPlay
-        val popup = android.widget.PopupMenu(requireContext(), anchor)
-        popup.menu.add(0, 1, 0, getString(R.string.cd_view_queue))
-        popup.menu.add(0, 2, 1, getString(R.string.cd_sleep_timer))
-        popup.menu.add(0, 3, 2, getString(R.string.cd_playback_speed))
-        popup.menu.add(0, 4, 3, getString(R.string.cd_equalizer))
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> (activity as? MainActivity)?.openQueue()
-                2 -> showSleepTimerDialog()
-                3 -> showPlaybackSpeedDialog()
-                4 -> (activity as? MainActivity)?.openEqualizer()
-            }
-            true
-        }
-        popup.show()
-        return true
-    }
-
-    // ── Buttons ───────────────────────────────────────────────────────────────
-
-    private fun setupButtons() {
-        btnPlay.setOnClickListener    { (activity as? MainActivity)?.togglePlayPause() }
-        btnPrev.setOnClickListener    { (activity as? MainActivity)?.sendCmd("PREV") }
-        btnNext.setOnClickListener    { (activity as? MainActivity)?.sendCmd("NEXT") }
-        btnShuffle.setOnClickListener { (activity as? MainActivity)?.toggleShuffle() }
-        btnRepeat.setOnClickListener  { (activity as? MainActivity)?.cycleRepeat() }
-        btnRewind.setOnClickListener  { (activity as? MainActivity)?.sendCmd("SEEK_BWD") }
+        tvModes = view.findViewById(R.id.tv_playback_modes)
+        tvPosition = view.findViewById(R.id.tv_position)
+        tvDuration = view.findViewById(R.id.tv_duration)
+        seekBar = view.findViewById(R.id.seek_bar)
+        btnPlay = view.findViewById(R.id.btn_play)
+        btnRewind = view.findViewById(R.id.btn_rewind)
+        btnForward = view.findViewById(R.id.btn_forward)
+        boundArt = null
+        seekBarDragging = false
+        btnPlay.setOnClickListener { (activity as? MainActivity)?.togglePlayPause() }
+        view.findViewById<View>(R.id.btn_prev).setOnClickListener { (activity as? MainActivity)?.sendCmd("PREV") }
+        view.findViewById<View>(R.id.btn_next).setOnClickListener { (activity as? MainActivity)?.sendCmd("NEXT") }
+        btnRewind.setOnClickListener { (activity as? MainActivity)?.sendCmd("SEEK_BWD") }
         btnForward.setOnClickListener { (activity as? MainActivity)?.sendCmd("SEEK_FWD") }
-        btnSleepTimer.setOnClickListener { showSleepTimerDialog() }
-        btnSpeed.setOnClickListener { showPlaybackSpeedDialog() }
-        btnEqualizer.setOnClickListener { (activity as? MainActivity)?.openEqualizer() }
-    }
-
-    // ── SeekBar — touch dragging + D-pad scrubbing ────────────────────────────
-
-    private fun setupSeekBar() {
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(sb: SeekBar) { seekBarDragging = true }
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) tvPosition.text = formatMs(progress.toLong())
+                if (fromUser) tvPosition.text = formatMusicTime(progress.toLong())
             }
             override fun onStopTrackingTouch(sb: SeekBar) {
                 seekBarDragging = false
                 (activity as? MainActivity)?.seekTo(sb.progress.toLong())
             }
         })
-
-        // D-pad LEFT/RIGHT on the seekbar scrubs by the user's configured step
-        seekBar.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            val step = configuredSeekStepMs()
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    val newPos = (seekBar.progress.toLong() - step).coerceAtLeast(0L)
-                    seekBar.progress = newPos.toInt()
-                    tvPosition.text = formatMs(newPos)
-                    (activity as? MainActivity)?.seekTo(newPos)
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    val newPos = (seekBar.progress.toLong() + step).coerceAtMost(seekBar.max.toLong())
-                    seekBar.progress = newPos.toInt()
-                    tvPosition.text = formatMs(newPos)
-                    (activity as? MainActivity)?.seekTo(newPos)
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    // ── ViewModel observation ─────────────────────────────────────────────────
-
-    private fun observeViewModel() {
-        viewModel.currentIndex.observe(viewLifecycleOwner) {
-            refreshNowPlaying()
-            updateTrackCounter()
-        }
-        viewModel.isPlaying.observe(viewLifecycleOwner) { playing ->
-            updatePlayPauseIcon(playing)
+        viewModel.currentIndex.observe(viewLifecycleOwner) { refreshNowPlaying() }
+        viewModel.queue.observe(viewLifecycleOwner) { refreshNowPlaying() }
+        viewModel.isPlaying.observe(viewLifecycleOwner) {
+            btnPlay.setText(if (it) R.string.cd_pause else R.string.cd_play)
+            btnPlay.contentDescription = btnPlay.text
         }
         viewModel.position.observe(viewLifecycleOwner) { pos ->
             if (!seekBarDragging) {
-                seekBar.progress = pos.toInt()
-                tvPosition.text  = formatMs(pos)
+                seekBar.progress = pos.coerceIn(0L, seekBar.max.toLong()).toInt()
+                tvPosition.text = formatMusicTime(pos)
             }
         }
-        viewModel.repeatMode.observe(viewLifecycleOwner) { mode ->
-            updateRepeatIcon(mode)
-        }
-        viewModel.shuffleOn.observe(viewLifecycleOwner) { on ->
-            updateShuffleIcon(on)
-        }
-        viewModel.sleepTimerRemainingMs.observe(viewLifecycleOwner) { remaining ->
-            refreshSleepTimerStatus(remaining)
-        }
+        viewModel.repeatMode.observe(viewLifecycleOwner) { updateModes() }
+        viewModel.shuffleOn.observe(viewLifecycleOwner) { updateModes() }
+        viewModel.sleepTimerRemainingMs.observe(viewLifecycleOwner) { refreshSleepTimerStatus(it) }
     }
 
-    // ── UI refresh ────────────────────────────────────────────────────────────
+    override fun onResume() {
+        super.onResume()
+        view?.requestFocus()
+        refreshNowPlaying()
+        updateModes()
+        refreshSleepTimerStatus((activity as? MainActivity)?.sleepTimerRemainingMs() ?: -1L)
+        val seconds = (configuredSeekStepMs() / 1000L).toInt()
+        btnRewind.text = getString(R.string.native_seek_back, seconds)
+        btnForward.text = getString(R.string.native_seek_forward, seconds)
+        btnForward.contentDescription = getString(R.string.cd_skip_forward_seconds, seconds)
+        btnRewind.contentDescription = getString(R.string.cd_skip_back_seconds, seconds)
+    }
+
+    private fun shuffleLabel() = getString(if (viewModel.shuffleOn.value == true) R.string.cd_shuffle_on else R.string.cd_shuffle_off)
+    private fun repeatLabel() = getString(when (viewModel.repeatMode.value) {
+        MusicViewModel.REPEAT_ALL -> R.string.cd_repeat_all
+        MusicViewModel.REPEAT_ONE -> R.string.cd_repeat_one
+        else -> R.string.cd_repeat_off
+    })
+
+    private fun updateModes() {
+        tvModes.text = getString(R.string.native_modes, shuffleLabel(), repeatLabel(),
+            "%sx".format((activity as? MainActivity)?.playbackSpeed() ?: 1.0f))
+    }
+
+    override fun showPageMenu(): Boolean {
+        val host = activity as? MainActivity ?: return false
+        if (view == null) return false
+        val choices = arrayOf(
+            getString(R.string.cd_view_queue), shuffleLabel(), repeatLabel(),
+            getString(R.string.cd_sleep_timer), getString(R.string.cd_playback_speed),
+            getString(R.string.cd_equalizer), getString(R.string.native_details)
+        )
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle(R.string.native_options)
+            .setItems(choices) { _, which ->
+                when (which) {
+                    0 -> host.openQueue()
+                    1 -> host.toggleShuffle()
+                    2 -> host.cycleRepeat()
+                    3 -> showSleepTimerDialog()
+                    4 -> showPlaybackSpeedDialog()
+                    5 -> host.openEqualizer()
+                    6 -> host.currentTrack()?.let(host::showTrackDetails)
+                        ?: host.showMessage(getString(R.string.msg_no_track_playing))
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        return true
+    }
 
     private fun refreshNowPlaying() {
-        val activity = activity as? MainActivity ?: return
-        val track = activity.currentTrack() ?: return
-
-        tvTitle.text    = track.title
-        tvArtist.text   = track.artist
-        tvAlbum.text    = track.album
-        tvDuration.text = formatMs(track.duration)
-        seekBar.max     = track.duration.toInt()
-
-        // Marquee requires the view to be selected
-        tvTitle.isSelected = true
-
-        updatePlayPauseIcon(viewModel.isPlaying.value ?: false)
-        updateTrackCounter()
-
-        Glide.with(this)
-            .load(track.albumArtUri)
-            .placeholder(R.drawable.ic_music_note)
-            .error(R.drawable.ic_music_note)
-            .fallback(R.drawable.ic_music_note)
-            .into(albumArt)
-    }
-
-    private fun updatePlayPauseIcon(isPlaying: Boolean) {
-        val icon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-        btnPlay.icon = ContextCompat.getDrawable(requireContext(), icon)
-        btnPlay.contentDescription = getString(if (isPlaying) R.string.cd_pause else R.string.cd_play)
-    }
-
-    private fun updateRepeatIcon(mode: Int) {
-        val (icon, desc) = when (mode) {
-            MusicViewModel.REPEAT_ALL  -> R.drawable.ic_repeat_all  to R.string.cd_repeat_all
-            MusicViewModel.REPEAT_ONE  -> R.drawable.ic_repeat_one  to R.string.cd_repeat_one
-            else                      -> R.drawable.ic_repeat_off  to R.string.cd_repeat_off
-        }
-        btnRepeat.icon = ContextCompat.getDrawable(requireContext(), icon)
-        btnRepeat.contentDescription = getString(desc)
-    }
-
-    private fun updateShuffleIcon(on: Boolean) {
-        btnShuffle.icon = ContextCompat.getDrawable(
-            requireContext(),
-            if (on) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle_off
-        )
-        btnShuffle.contentDescription = getString(if (on) R.string.cd_shuffle_on else R.string.cd_shuffle_off)
-    }
-
-    private fun updateSkipDescriptions() {
-        val seconds = (configuredSeekStepMs() / 1000L).toInt()
-        btnForward.contentDescription = getString(R.string.cd_skip_forward_seconds, seconds)
-        btnRewind.contentDescription  = getString(R.string.cd_skip_back_seconds, seconds)
-    }
-
-    private fun updateTrackCounter() {
+        val track = (activity as? MainActivity)?.currentTrack()
+        tvTitle.text = track?.title ?: getString(R.string.msg_no_track_playing)
+        tvArtist.text = track?.artist.orEmpty()
+        tvAlbum.text = track?.album.orEmpty()
+        tvDuration.text = formatMusicTime(track?.duration ?: 0L)
+        seekBar.max = (track?.duration ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         val total = viewModel.queue.value?.size ?: 0
-        val idx   = viewModel.currentIndex.value ?: -1
-        tvTrackCounter.text = if (total > 0 && idx >= 0) "${idx + 1} / $total" else ""
+        val idx = viewModel.currentIndex.value ?: -1
+        tvTrackCounter.text = if (total > 0 && idx in 0 until total) "${idx + 1} / $total" else ""
+        val uri = track?.albumArtUri
+        if (uri != boundArt) {
+            boundArt = uri
+            Glide.with(this).load(uri).override(96, 96)
+                .placeholder(R.drawable.ic_music_note).error(R.drawable.ic_music_note)
+                .fallback(R.drawable.ic_music_note).into(albumArt)
+        }
     }
 
     private fun showPlaybackSpeedDialog() {
@@ -298,6 +171,7 @@ class PlayerFragment : Fragment(), PageMenuHost {
             .setTitle(R.string.dialog_speed_title)
             .setSingleChoiceItems(options, selected) { dialog, which ->
                 activity.setPlaybackSpeed(values[which])
+                updateModes()
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -325,23 +199,12 @@ class PlayerFragment : Fragment(), PageMenuHost {
     }
 
     private fun refreshSleepTimerStatus(remainingMs: Long) {
-        if (remainingMs <= 0L) {
-            tvSleepTimerStatus.text = ""
-            return
-        }
-        val totalSeconds = (remainingMs / 1000L).coerceAtLeast(0L)
-        val minutes = totalSeconds / 60L
-        val seconds = totalSeconds % 60L
-        tvSleepTimerStatus.text = getString(R.string.sleep_timer_status, minutes, seconds)
+        tvSleepTimerStatus.visibility = if (remainingMs > 0) View.VISIBLE else View.GONE
+        val seconds = (remainingMs / 1000L).coerceAtLeast(0)
+        tvSleepTimerStatus.text = getString(R.string.sleep_timer_status, seconds / 60, seconds % 60)
     }
 
-    private fun configuredSeekStepMs(): Long {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
-        return prefs.getString("seek_step", "15000")?.toLongOrNull() ?: 15_000L
-    }
-
-    private fun formatMs(ms: Long): String {
-        val s = ms / 1000
-        return "%d:%02d".format(s / 60, s % 60)
-    }
+    private fun configuredSeekStepMs(): Long =
+        PreferenceManager.getDefaultSharedPreferences(requireContext())
+            .getString("seek_step", "15000")?.toLongOrNull() ?: 15_000L
 }

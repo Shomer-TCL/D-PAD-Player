@@ -44,14 +44,14 @@ fun applyItemFocusBackground(view: View) {
 
     val focusOuter = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 10f)
+        cornerRadius = dp(view.context, 6f)
         setColor(Color.TRANSPARENT)
         setStroke(dp(view.context, 2f).toInt(), focusOuterStroke)
     }
 
     val focusInner = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 8f)
+        cornerRadius = dp(view.context, 5f)
         setColor(focusFill)
         setStroke(dp(view.context, 2f).toInt(), focusInnerStroke)
     }
@@ -63,7 +63,7 @@ fun applyItemFocusBackground(view: View) {
 
     val activeDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 8f)
+        cornerRadius = dp(view.context, 5f)
         setColor(activeFill)
         setStroke(dp(view.context, 1.5f).toInt(), activeStroke)
     }
@@ -77,7 +77,7 @@ fun applyItemFocusBackground(view: View) {
         addState(intArrayOf(android.R.attr.state_activated), activeDrawable)
         addState(intArrayOf(), if (card != null) android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(view.context, 10f)
+            cornerRadius = dp(view.context, 6f)
             setColor(card)
         }, 0, dp(view.context, 2f).toInt(), 0, dp(view.context, 2f).toInt()) else ColorDrawable(Color.TRANSPARENT))
     }
@@ -105,14 +105,14 @@ fun applyMiniPlayerFocusBackground(view: View) {
 
     val focusOuter = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 14f)
+        cornerRadius = dp(view.context, 6f)
         setColor(Color.TRANSPARENT)
         setStroke(dp(view.context, 3f).toInt(), focusOuterStroke)
     }
 
     val focusInner = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 11f)
+        cornerRadius = dp(view.context, 5f)
         setColor(focusFill)
         setStroke(dp(view.context, 2f).toInt(), focusInnerStroke)
     }
@@ -124,7 +124,7 @@ fun applyMiniPlayerFocusBackground(view: View) {
 
     val activeDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 11f)
+        cornerRadius = dp(view.context, 5f)
         setColor(activeFill)
         setStroke(dp(view.context, 2f).toInt(), activeStroke)
     }
@@ -172,7 +172,7 @@ fun applyTopBarTabFocusBackground(view: View) {
 
     val focusInner = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(view.context, 10f)
+        cornerRadius = dp(view.context, 6f)
         setColor(focusFill)
         setStroke(dp(view.context, 1.5f).toInt(), focusInnerStroke)
     }
@@ -248,9 +248,9 @@ fun materialButtonFocusChangeHandler(button: MaterialButton): (View, Boolean) ->
             }
             button.strokeColor = focusStroke
             button.strokeWidth = focusStrokeWidth
-            button.scaleX = 1.08f
-            button.scaleY = 1.08f
-            button.translationZ = dp(context, 2f)
+            button.scaleX = defaultScaleX
+            button.scaleY = defaultScaleY
+            button.translationZ = 0f
         } else {
             button.backgroundTintList = defaultBackgroundTint
             button.strokeColor = defaultStrokeColor

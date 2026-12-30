@@ -160,10 +160,25 @@ class SettingsFragment : PreferenceFragmentCompat() {
     }
 
     private fun configurePreferenceFocus(row: View) {
+        val dp = resources.displayMetrics.density
+        row.minimumHeight = (40 * dp).toInt()
+        row.setPadding((6 * dp).toInt(), (3 * dp).toInt(), (6 * dp).toInt(), (3 * dp).toInt())
+        row.findViewById<android.widget.TextView>(android.R.id.title)?.apply {
+            textSize = 15f
+            maxLines = 3
+        }
+        row.findViewById<android.widget.TextView>(android.R.id.summary)?.apply {
+            textSize = 12f
+            maxLines = Int.MAX_VALUE
+        }
         row.isFocusable = true
         row.isFocusableInTouchMode = false
-        applyItemFocusBackground(row)
-        row.setTag(R.id.settings_row_background, row.background)
+        val ownBackground = row.getTag(R.id.settings_row_background) as? Drawable
+        if (ownBackground != null) row.background = ownBackground
+        else {
+            applyItemFocusBackground(row)
+            row.setTag(R.id.settings_row_background, row.background)
+        }
         val okTracker = OkHoldTracker()
         row.setOnFocusChangeListener { focusedView, hasFocus ->
             if (!hasFocus) okTracker.reset()

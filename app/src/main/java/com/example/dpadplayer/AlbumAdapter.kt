@@ -15,6 +15,7 @@ class AlbumAdapter(
 ) : RecyclerView.Adapter<AlbumAdapter.VH>() {
 
     fun update(newItems: List<Album>) {
+        if (items === newItems) return
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = items.size
             override fun getNewListSize() = newItems.size
@@ -67,7 +68,7 @@ class AlbumAdapter(
         holder.clickable.announceRow(album.name, holder.info.text)
 
         Glide.with(holder.itemView)
-            .load(loadUri)
+            .load(loadUri).override(64, 64)
             .placeholder(R.drawable.ic_music_note)
             .error(R.drawable.ic_music_note)
             .fallback(R.drawable.ic_music_note)

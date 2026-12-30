@@ -32,6 +32,7 @@ class MiniPlayerBinder(
     private val btnPlay: MaterialButton = root.findViewById(R.id.mini_btn_play)
     private val btnNext: MaterialButton = root.findViewById(R.id.mini_btn_next)
     private val progress: LinearProgressIndicator = root.findViewById(R.id.mini_progress)
+    private var boundTrack: Track? = null
     private val openPlayer: View = root.findViewById(R.id.mini_open_player)
 
     /** id of the widget directly above the bar, for DPAD_UP. */
@@ -48,7 +49,7 @@ class MiniPlayerBinder(
         this.focusUpTargetId = focusUpTargetId
         this.onFocusUp = onFocusUp
 
-        title.isSelected = true
+        title.isSelected = false
 
         // Art + text are one focus stop that opens the full player.
         applyMiniPlayerFocusBackground(openPlayer)
@@ -121,24 +122,26 @@ class MiniPlayerBinder(
         // "No track playing" strip the user can't act on.
         if (track == null) {
             root.visibility = View.GONE
+            boundTrack = null
+            Glide.with(root).clear(art)
             return
         }
         root.visibility = View.VISIBLE
 
-        title.text = track.title
-        artist.text = track.artist
-        openPlayer.contentDescription = root.context.getString(
-            R.string.cd_mini_player_with_track, track.title, track.artist
-        )
-
-        Glide.with(root)
-            .load(track.albumArtUri)
-            .placeholder(R.drawable.ic_music_note)
-            .error(R.drawable.ic_music_note)
-            .fallback(R.drawable.ic_music_note)
-            .into(art)
-
-        progress.max = track.duration.coerceAtLeast(1L).toInt()
+        if (track != boundTrack) {
+            val previous = boundTrack
+            boundTrack = track
+            title.text = track.title
+            artist.text = track.artist
+            openPlayer.contentDescription = root.context.getString(
+                R.string.cd_mini_player_with_track, track.title, track.artist)
+            if (previous?.albumArtUri != track.albumArtUri) {
+                Glide.with(root).load(track.albumArtUri).override(72, 72)
+                    .placeholder(R.drawable.ic_music_note).error(R.drawable.ic_music_note)
+                    .fallback(R.drawable.ic_music_note).into(art)
+            }
+            progress.max = track.duration.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
         setPosition(positionMs)
         setPlaying(isPlaying)
     }

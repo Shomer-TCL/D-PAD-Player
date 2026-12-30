@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/fragment_container"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?attr/colorSurface" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="?attr/colorSurface">
+    <FrameLayout android:id="@+id/fragment_container"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:background="?attr/colorSurface"/>
+    <View android:layout_width="match_parent" android:layout_height="1dp"
+        android:background="?attr/colorPrimary"/>
+    <LinearLayout android:id="@+id/softkey_bar"
+        android:layout_width="match_parent" android:layout_height="32dp"
+        android:layoutDirection="ltr" android:orientation="horizontal"
+        android:background="?attr/nativeBar">
+        <TextView android:id="@+id/soft_left" style="@style/Widget.DPadPlayer.SoftKey"
+            android:layout_weight="1" android:text="@string/native_options"/>
+        <TextView android:id="@+id/soft_center" style="@style/Widget.DPadPlayer.SoftKey"
+            android:layout_weight="1" android:text="@string/native_select"
+            android:textColor="?attr/colorPrimary"/>
+        <TextView android:id="@+id/soft_right" style="@style/Widget.DPadPlayer.SoftKey"
+            android:layout_weight="1" android:text="@string/cd_back"/>
+    </LinearLayout>
+</LinearLayout>

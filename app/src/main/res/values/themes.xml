@@ -20,6 +20,7 @@
         <item name="windowNoTitle">true</item>
 
         <!-- Words of the focused row: unchanged, except in the Shomer look -->
+        <item name="nativeBar">?attr/colorSurfaceVariant</item>
         <item name="rowFocusText">?attr/colorOnSurface</item>
         <item name="rowFocusSub">?attr/colorOnSurfaceVariant</item>
         <item name="rowFocusAccent">?attr/colorPrimary</item>
@@ -74,6 +75,7 @@
         <item name="android:windowLightStatusBar">@bool/shomer_dark_bar_icons</item>
 
         <!-- Rows, dialogs, menus and text boxes, with the same focus everywhere -->
+        <item name="nativeBar">@color/shomer_bar</item>
         <item name="shomerCard">@color/shomer_card</item>
         <item name="shomerFocusFill">@color/shomer_focus_fill</item>
         <item name="shomerFocusOuter">@color/shomer_focus_outer</item>
@@ -286,5 +288,27 @@
         <!-- Text colours: green on black -->
         <item name="android:textColorPrimary">@color/retro_onSurface</item>
         <item name="android:textColorSecondary">@color/retro_onSurfaceVariant</item>
+    </style>
+    <!-- Native compact softkey and transport geometry; no growth outside the display when focused. -->
+    <style name="Widget.DPadPlayer.SoftKey" parent="@android:style/Widget.TextView">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">2dp</item><item name="android:paddingEnd">2dp</item>
+        <item name="android:textSize">13sp</item><item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:maxLines">1</item><item name="android:ellipsize">end</item>
+        <item name="android:clickable">true</item><item name="android:focusable">false</item>
+    </style>
+    <style name="Widget.DPadPlayer.Transport" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:minWidth">0dp</item><item name="android:minHeight">0dp</item>
+        <item name="android:paddingStart">1dp</item><item name="android:paddingEnd">1dp</item>
+        <item name="android:paddingTop">0dp</item><item name="android:paddingBottom">0dp</item>
+        <item name="android:insetTop">1dp</item><item name="android:insetBottom">1dp</item>
+        <item name="android:textSize">12sp</item><item name="android:textAllCaps">false</item>
+        <item name="android:focusable">false</item><item name="android:maxLines">1</item>
+        <item name="cornerRadius">6dp</item>
     </style>
 </resources>

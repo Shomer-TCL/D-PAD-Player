@@ -12,17 +12,17 @@
         android:id="@+id/state_progress"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="20dp"
+        android:layout_marginBottom="6dp"
         android:indeterminate="true"
         android:visibility="gone"
-        app:indicatorSize="40dp"
+        app:indicatorSize="28dp"
         app:trackThickness="4dp" />
 
     <ImageView
         android:id="@+id/state_icon"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:layout_marginBottom="16dp"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginBottom="6dp"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_music_note"
         android:visibility="gone"
@@ -33,7 +33,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:textAppearance="?attr/textAppearanceTitleMedium"
+        android:textSize="15sp"
         android:textColor="?android:attr/textColorPrimary"
         android:visibility="gone"
         tools:text="No songs found" />
@@ -44,9 +44,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:gravity="center"
-        android:paddingStart="24dp"
-        android:paddingEnd="24dp"
-        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:textSize="13sp"
         android:textColor="?android:attr/textColorSecondary"
         android:visibility="gone"
         tools:text="DPAD Music could not find any audio on this device." />
@@ -56,8 +56,8 @@
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:minHeight="48dp"
+        android:layout_marginTop="6dp"
+        android:minHeight="32dp"
         android:visibility="gone"
         tools:text="Rescan library" />
 

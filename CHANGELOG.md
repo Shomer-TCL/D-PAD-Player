@@ -1,3 +1,10 @@
+## 0.1.3
+- Native 240×320 layout with permanent contextual Options / Select or Play-Pause / Back or Queue softkeys.
+- Player OK directly toggles playback, Left/Right previous/next, Up/Down configured seek. All settings, shuffle/repeat, timer, speed, equalizer and track details remain reachable.
+- Compact Shomer screens, lighter lists/mini-player, full track metadata dialog, all eight library sections directly on Home.
+- Artist albums/songs now use a virtualized section list; source index and selection-only payloads avoid repeated full row/thumbnail work.
+- Android 11 keypad and synthetic local tone regressions supplement existing host and database tests.
+
 # Changelog
 
 ## 0.1.2

@@ -18,6 +18,7 @@
         <item name="windowNoTitle">true</item>
 
         <!-- Words of the focused row: unchanged, except in the Shomer look -->
+        <item name="nativeBar">?attr/colorSurfaceVariant</item>
         <item name="rowFocusText">?attr/colorOnSurface</item>
         <item name="rowFocusSub">?attr/colorOnSurfaceVariant</item>
         <item name="rowFocusAccent">?attr/colorPrimary</item>

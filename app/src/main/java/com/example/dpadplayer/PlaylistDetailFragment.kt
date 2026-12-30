@@ -107,9 +107,17 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
             val selected = playlistSlots.getOrNull(index)?.takeIf { it.track.uri == track.uri } ?: return@menu
             val popup = android.widget.PopupMenu(requireContext(), anchor)
             popup.menu.add(0, 1, 0, getString(R.string.action_remove_playlist_slot))
+            popup.menu.add(0, 2, 1, getString(R.string.native_details))
+            popup.menu.add(0, 3, 2, getString(R.string.native_playlist_options))
             popup.setOnMenuItemClickListener { item ->
-                if (item.itemId != 1 || viewLifecycleOwnerLiveData.value !== owner) false
-                else {
+                if (viewLifecycleOwnerLiveData.value !== owner) false
+                else if (item.itemId == 2) {
+                    (activity as? MainActivity)?.showTrackDetails(track)
+                    true
+                } else if (item.itemId == 3) {
+                    showOverflowMenu(btnMenu)
+                    true
+                } else if (item.itemId == 1) {
                     owner.lifecycleScope.launch {
                         val removed = try {
                             viewModel.removePlaylistSlot(playlistId, selected)
@@ -121,7 +129,7 @@ class PlaylistDetailFragment : Fragment(), PageMenuHost {
                         if (!removed) toast(getString(R.string.msg_playlist_slot_changed))
                     }
                     true
-                }
+                } else false
             }
             popup.show()
         }

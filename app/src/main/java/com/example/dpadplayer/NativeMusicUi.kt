@@ -5,6 +5,13 @@ import com.example.dpadplayer.dpad.DpadKeys
 
 /** Deterministic keypad transport mapping, independent of focused view or theme. */
 internal object NativeMusicKeys {
+    fun mediaCommand(code: Int): String? = when (code) {
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "TOGGLE"
+        KeyEvent.KEYCODE_MEDIA_NEXT -> "NEXT"
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "PREV"
+        else -> null
+    }
+
     fun playerCommand(code: Int): String? = when (code) {
         KeyEvent.KEYCODE_DPAD_LEFT -> "PREV"
         KeyEvent.KEYCODE_DPAD_RIGHT -> "NEXT"

@@ -337,16 +337,6 @@ class MainActivity : AppCompatActivity() {
         // Left/Right inside the Library pages switch tabs.
         if (libraryFragment()?.handleTabKey(event) == true) return true
 
-        // The physical media keys share press ownership too. Never repeat a toggle.
-        val mediaCommand = when (event.keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "TOGGLE"
-            KeyEvent.KEYCODE_MEDIA_NEXT -> "NEXT"
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "PREV"
-            else -> null
-        }
-        if (mediaCommand != null) return ownNativePress(event, screen, false) {
-            performTransport(mediaCommand)
-        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -382,6 +372,15 @@ class MainActivity : AppCompatActivity() {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
             nativePresses.isNotEmpty() && code !in nativePresses) nativePresses.clear()
+        // Media keys retain their original immediate initial-down behavior. Route
+        // here BEFORE the player orphan-release guard: otherwise a media key's
+        // armed up event was swallowed and no command was ever executed.
+        val media = NativeMusicKeys.mediaCommand(code)
+        if (media != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                !event.isCanceled && hasWindowFocus()) performTransport(media)
+            return true
+        }
         if (DpadKeys.isTextField(currentFocus) && code !in nativePresses) return false
         if (DpadKeys.isMenu(code)) return ownNativePress(event, screen, screen !is PlayerFragment) { openMenuForFocus() }
         if (code == KeyEvent.KEYCODE_SOFT_RIGHT) return ownNativePress(event, screen, false) { rightSoftAction() }

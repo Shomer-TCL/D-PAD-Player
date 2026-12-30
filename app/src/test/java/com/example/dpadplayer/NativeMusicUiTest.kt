@@ -16,6 +16,14 @@ class NativeMusicUiTest {
         assertNull(NativeMusicKeys.playerCommand(KeyEvent.KEYCODE_1))
     }
 
+    @Test fun physicalMediaKeyMappingIsIndependentFromPlayerFocus() {
+        assertEquals("TOGGLE", NativeMusicKeys.mediaCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+        assertEquals("NEXT", NativeMusicKeys.mediaCommand(KeyEvent.KEYCODE_MEDIA_NEXT))
+        assertEquals("PREV", NativeMusicKeys.mediaCommand(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+        assertNull(NativeMusicKeys.mediaCommand(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertNull(NativeMusicKeys.mediaCommand(KeyEvent.KEYCODE_DPAD_LEFT))
+    }
+
     @Test fun twentyThousandSourcesAndDuplicateAmbiguity() {
         val keys = (0 until 20000).map { "synthetic:$it" }
         val index = UniqueSourceIndex(keys)
